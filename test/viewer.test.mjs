@@ -670,3 +670,23 @@ describe("live connection", () => {
     assert.match(l.liveStatus.textContent, /load the extension unpacked from dist\//);
   });
 });
+
+describe("loadGexf", () => {
+  it("leaves the current graph and live session alone when a file does not parse, and says so", () => {
+    const calls = [];
+    const current = new Graph();
+    const fileStatus = { textContent: "" };
+    const ctx = sandbox({
+      fileStatus, graph: current, console: { warn() {} },
+      graphologyLibrary: { gexf: { parse() { throw new TypeError("Cannot read properties of undefined"); } } },
+      foldParallelEdges: (g) => g, disconnectLive: () => calls.push("disconnectLive"),
+      stopFA2: () => calls.push("stopFA2"), killFA2Worker: () => calls.push("killFA2Worker"),
+    }, ["function loadGexf(xmlString, name) {"]);
+    ctx.loadGexf("not a graph at all", "sample.gexf");
+    // It used to disconnect first, then throw uncaught: a blank screen and a
+    // live session ended with the status still saying Connected.
+    assert.deepEqual(calls, []);
+    assert.equal(ctx.graph, current);
+    assert.equal(fileStatus.textContent, "Could not read sample.gexf: not a GEXF file.");
+  });
+});

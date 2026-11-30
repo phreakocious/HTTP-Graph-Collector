@@ -260,6 +260,8 @@ input[type="checkbox"] { accent-color: var(--accent-cyan); }
   font-size: 11px;
   color: var(--text-muted);
 }
+#file-status { font-size: 11px; color: var(--red); }
+#file-status:empty { display: none; }
 
 /* Info panel (draggable modal) */
 #info-panel {

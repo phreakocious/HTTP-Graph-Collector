@@ -753,6 +753,7 @@
   const btnExport = document.getElementById("btn-export");
   const btnClear = document.getElementById("btn-clear");
   const graphStats = document.getElementById("graph-stats");
+  const fileStatus = document.getElementById("file-status");
   const layoutSection = document.getElementById("layout-section");
   const btnFA2 = document.getElementById("btn-fa2");
   const btnCircular = document.getElementById("btn-circular");
@@ -869,11 +870,11 @@
     const file = files[0];
     if (!file) return;
     if (!file.name.endsWith(".gexf") && !file.type.includes("xml")) {
-      console.warn("Unsupported file type dropped:", file.type);
+      fileStatus.textContent = "Could not read " + file.name + ": not a .gexf file.";
       return;
     }
     const reader = new FileReader();
-    reader.onload = function (ev) { loadGexf(ev.target.result); };
+    reader.onload = function (ev) { loadGexf(ev.target.result, file.name); };
     reader.readAsText(file);
   }
 
@@ -1057,12 +1058,23 @@
     });
   }
 
-  function loadGexf(xmlString) {
+  function loadGexf(xmlString, name) {
+    // Parse before touching the current graph: a bad file must not end a live
+    // session or blank the screen.
+    var parsed;
+    try {
+      parsed = foldParallelEdges(graphologyLibrary.gexf.parse(Graph, xmlString));
+    } catch (e) {
+      console.warn("GEXF parse failed:", e);
+      fileStatus.textContent = "Could not read " + name + ": not a GEXF file.";
+      return;
+    }
+    fileStatus.textContent = "";
     disconnectLive();
     stopFA2();
     killFA2Worker();
 
-    graph = foldParallelEdges(graphologyLibrary.gexf.parse(Graph, xmlString));
+    graph = parsed;
 
     graph.forEachNode(function (key, attrs) {
       if (attrs.type != null) {
