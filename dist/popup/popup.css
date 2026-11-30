@@ -1,21 +1,40 @@
-/* nullphase-inspired dark theme for HTTP Graph Collector */
+/* retrowave theme for the HTTP Graph Collector popup, from the viewer's tokens */
 
+/* The viewer's latin subsets, packaged with the extension. */
+@font-face {
+  font-family: 'Michroma';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/michroma-latin.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'Oxanium';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(../fonts/oxanium-latin.woff2) format('woff2');
+}
+
+/* Kept in step with viewer/style.css :root; test/popup.test.mjs compares them. */
 :root {
-  --bg-page: #0d1117;
-  --bg-card: #161b22;
-  --bg-input: #1c2129;
-  --bg-hover: #1f2937;
-  --border: #30363d;
-  --border-focus: #3b82f6;
-  --text-primary: #f0f6fc;
-  --text-secondary: #8b949e;
-  --text-muted: #6b7280;
-  --blue: #3b82f6;
-  --blue-hover: #2563eb;
-  --green: #10b981;
-  --green-dim: #065f46;
+  color-scheme: dark; /* native controls (the checkbox) draw dark */
+  --bg-page: #0d0221;
+  --bg-card: #150533;
+  --bg-input: #1a0a3e;
+  --bg-hover: #2a0f5a;
+  --border: #3d1a7a;
+  --border-control: #753ed6;
+  --border-focus: #ff71ce;
+  --text-primary: #f0e6ff;
+  --text-secondary: #b8a0d4;
+  --text-muted: #8d76ae;
+  --accent-pink: #ff71ce;
+  --accent-pink-hover: #ff99dd;
+  --accent-cyan: #01cdfe;
+  --accent-violet: #b967ff;
+  --accent-mint: #05ffa1;
   --red: #ef4444;
-  --red-dim: #7f1d1d;
 }
 
 * {
@@ -23,50 +42,61 @@
   padding: 0;
   box-sizing: border-box;
 }
+button, input, textarea { font-family: inherit; }
 
 body {
   width: 360px;
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Oxanium', sans-serif;
   font-size: 13px;
   line-height: 1.5;
   background: var(--bg-page);
   color: var(--text-primary);
 }
 
+:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 /* Header */
 .header {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   padding: 10px 14px;
+  background: var(--bg-card);
   border-bottom: 1px solid var(--border);
 }
 
 .header h1 {
-  font-size: 14px;
-  font-weight: 600;
+  font-family: 'Michroma', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
   letter-spacing: -0.01em;
 }
 
 .header .version {
   font-size: 11px;
   color: var(--text-muted);
-  background: var(--bg-input);
-  padding: 2px 8px;
-  border-radius: 9999px;
-  border: 1px solid var(--border);
 }
 
-/* Toggle row */
+/* Collection switch: the whole row is one button */
 .toggle-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   padding: 10px 14px;
+  background: none;
+  border: none;
   border-bottom: 1px solid var(--border);
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
   transition: background-color 0.15s;
 }
+.toggle-row:focus-visible { outline-offset: -2px; }
 
 .toggle-row:hover {
   background: var(--bg-hover);
@@ -82,34 +112,32 @@ body {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 6px rgba(16, 185, 129, 0.4);
-  transition: all 0.2s;
+  background: var(--accent-mint);
+  box-shadow: 0 0 6px var(--accent-mint);
+  transition: background-color 0.2s, box-shadow 0.2s;
 }
 
 .status-dot.paused {
   background: var(--red);
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.4);
+  box-shadow: 0 0 6px var(--red);
 }
 
 .status-text {
-  font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
 }
 
-/* Toggle switch */
 .toggle-switch {
   position: relative;
   width: 40px;
   height: 22px;
-  background: var(--red-dim);
+  background: rgba(239, 68, 68, 0.25);
   border-radius: 11px;
   transition: background-color 0.2s;
   flex-shrink: 0;
 }
 
 .toggle-switch.active {
-  background: var(--green-dim);
+  background: rgba(5, 255, 161, 0.25);
 }
 
 .toggle-switch::after {
@@ -121,12 +149,12 @@ body {
   height: 16px;
   background: var(--red);
   border-radius: 50%;
-  transition: all 0.2s;
+  transition: transform 0.2s, background-color 0.2s;
 }
 
 .toggle-switch.active::after {
   transform: translateX(18px);
-  background: var(--green);
+  background: var(--accent-mint);
 }
 
 /* Sections */
@@ -135,16 +163,12 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-.section:last-of-type {
-  border-bottom: none;
-}
-
 .section-title {
+  font-family: 'Michroma', sans-serif;
   font-size: 11px;
-  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--text-muted);
+  color: var(--accent-violet);
   margin-bottom: 6px;
 }
 
@@ -160,25 +184,26 @@ body {
 .field label {
   display: block;
   font-size: 12px;
-  font-weight: 500;
   color: var(--text-secondary);
   margin-bottom: 4px;
 }
 
-input[type="number"] {
+input[type="number"], textarea {
   width: 100%;
   padding: 5px 10px;
   background: var(--bg-input);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: 6px;
   color: var(--text-primary);
   font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
-  font-size: 13px;
-  outline: none;
   transition: border-color 0.15s;
 }
 
-input[type="number"]:focus {
+input[type="number"] {
+  font-size: 13px;
+}
+
+input[type="number"]:focus, textarea:focus {
   border-color: var(--border-focus);
 }
 
@@ -200,7 +225,7 @@ input[type="number"]:focus {
 .checkbox-row input[type="checkbox"] {
   width: 15px;
   height: 15px;
-  accent-color: var(--blue);
+  accent-color: var(--accent-cyan);
   cursor: pointer;
 }
 
@@ -211,23 +236,10 @@ input[type="number"]:focus {
 
 /* Textareas */
 textarea {
-  width: 100%;
-  padding: 5px 10px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-primary);
-  font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
   font-size: 12px;
   line-height: 1.4;
   resize: vertical;
   min-height: 40px;
-  outline: none;
-  transition: border-color 0.15s;
-}
-
-textarea:focus {
-  border-color: var(--border-focus);
 }
 
 textarea::placeholder {
@@ -242,49 +254,50 @@ textarea::placeholder {
   line-height: 1.3;
 }
 
-/* Save button */
-.save-btn {
-  width: 100%;
-  padding: 7px;
-  background: var(--blue);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.save-btn:hover {
-  background: var(--blue-hover);
-}
-
-.save-btn:active {
-  transform: scale(0.98);
-}
-
+/* Buttons: Open Viewer leads, Save Settings follows the viewer's plain button */
 .btn-row {
   display: flex;
   gap: 8px;
 }
 
-.save-btn.secondary {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
+.btn {
+  width: 100%;
+  padding: 7px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 
-.save-btn.secondary:hover {
-  background: var(--border);
-  color: #fff;
+.btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-pink);
+  box-shadow: 0 0 8px var(--accent-pink);
+}
+
+.btn.primary {
+  background: var(--accent-pink);
+  border-color: var(--accent-pink);
+  color: var(--bg-page);
+}
+
+.btn.primary:hover {
+  background: var(--accent-pink-hover);
+}
+
+.btn:active {
+  transform: scale(0.98);
 }
 
 /* Status message */
 .status-msg {
   text-align: center;
   font-size: 12px;
-  color: var(--green);
+  color: var(--accent-mint);
   height: 0;
   overflow: visible;
   margin-top: 4px;
@@ -296,10 +309,11 @@ textarea::placeholder {
   align-items: center;
   justify-content: space-between;
   padding: 6px 14px;
-  border-top: 1px solid var(--border);
 }
 
 .ext-id {
+  background: none;
+  border: none;
   font-size: 11px;
   color: var(--text-muted);
   font-family: 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
@@ -308,7 +322,7 @@ textarea::placeholder {
 }
 
 .ext-id:hover {
-  color: var(--blue);
+  color: var(--accent-pink);
 }
 
 .footer a {
@@ -320,5 +334,5 @@ textarea::placeholder {
 }
 
 .footer a:hover {
-  color: var(--blue);
+  color: var(--accent-pink);
 }

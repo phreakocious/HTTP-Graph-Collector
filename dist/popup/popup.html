@@ -11,13 +11,13 @@
     <span class="version" id="version"></span>
   </div>
 
-  <div class="toggle-row" id="toggle-row">
-    <div class="toggle-label">
-      <div class="status-dot" id="status-dot"></div>
+  <button type="button" class="toggle-row" id="toggle-row" role="switch" aria-checked="true">
+    <span class="toggle-label">
+      <span class="status-dot" id="status-dot"></span>
       <span class="status-text" id="status-text">Collecting</span>
-    </div>
-    <div class="toggle-switch active" id="toggle-switch"></div>
-  </div>
+    </span>
+    <span class="toggle-switch active" id="toggle-switch"></span>
+  </button>
 
   <div class="section">
     <div class="section-title">Settings</div>
@@ -50,14 +50,14 @@
 
   <div class="section">
     <div class="btn-row">
-      <button class="save-btn" id="save">Save Settings</button>
-      <button class="save-btn secondary" id="open-viewer">Open Viewer</button>
+      <button type="button" class="btn" id="save">Save Settings</button>
+      <button type="button" class="btn primary" id="open-viewer">Open Viewer</button>
     </div>
-    <div class="status-msg" id="status-msg"></div>
+    <div class="status-msg" id="status-msg" role="status"></div>
   </div>
 
   <div class="footer">
-    <span class="ext-id" id="ext-id" title="Click to copy"></span>
+    <button type="button" class="ext-id" id="ext-id" title="Copy the extension ID"></button>
     <a href="https://linktr.ee/phreakocious" target="_blank">@phreakocious</a>
   </div>
 

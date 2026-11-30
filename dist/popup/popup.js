@@ -22,6 +22,7 @@ function updateToggleUI(collecting) {
     text.textContent = 'Paused';
     sw.classList.remove('active');
   }
+  document.getElementById('toggle-row').setAttribute('aria-checked', String(collecting));
 }
 
 function updateBadge(collecting) {

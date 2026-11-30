@@ -10,7 +10,7 @@ const popupHtml = read("../dist/popup/popup.html");
 const popupJs = read("../dist/popup/popup.js");
 
 // Minimal DOM stub: popup.js only ever reads/writes textContent, value,
-// checked and classList, and registers listeners.
+// checked, classList and attributes, and registers listeners.
 function makeDom() {
   const els = new Map();
   const el = (id) => {
@@ -18,6 +18,8 @@ function makeDom() {
       els.set(id, {
         id, textContent: "", value: "", checked: false,
         classList: { add() {}, remove() {} },
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = String(v); },
         addEventListener() {},
       });
     }
@@ -34,7 +36,7 @@ function makeDom() {
   };
 }
 
-function runPopup() {
+function runPopup(stored = {}) {
   const dom = makeDom();
   const ctx = createContext({
     console,
@@ -43,7 +45,7 @@ function runPopup() {
     navigator: { clipboard: { writeText: () => Promise.resolve() } },
     chrome: {
       action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
-      storage: { local: { get: () => Promise.resolve({}), set: () => {} } },
+      storage: { local: { get: (d) => Promise.resolve({ ...d, ...stored }), set: () => {} } },
       runtime: {
         id: "abcdefghijklmnopabcdefghijklmnop",
         getManifest: () => manifest,
@@ -100,5 +102,28 @@ describe("popup version display", () => {
     // It reaches chrome.runtime.connect(), so it is a trust boundary.
     const viewerJs = read("../viewer/app.js");
     assert.match(viewerJs, /\[a-p\]\{32\}/, "viewer does not shape-check the ext id from the URL");
+  });
+});
+
+describe("popup collection switch", () => {
+  it("is a real switch whose checked state follows collection", async () => {
+    // It was a div with a click handler: keyboard and screen-reader users
+    // could not pause collection, the extension's privacy control.
+    assert.match(popupHtml, /<button[^>]*id="toggle-row"[^>]*role="switch"/);
+    const dom = runPopup({ collecting: false });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(dom.els.get("toggle-row").attrs["aria-checked"], "false");
+  });
+});
+
+describe("popup theme", () => {
+  it("uses the viewer's colour tokens", () => {
+    const tokens = (p) => Object.fromEntries(
+      [...read(p).match(/:root\s*\{([^}]*)\}/)[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)]
+        .map((m) => [m[1], m[2].trim()]));
+    const viewer = tokens("../viewer/style.css");
+    const popup = tokens("../dist/popup/popup.css");
+    assert.ok(Object.keys(popup).length >= 10, "popup.css :root lost its tokens");
+    for (const [name, value] of Object.entries(popup)) assert.equal(value, viewer[name], name);
   });
 });
