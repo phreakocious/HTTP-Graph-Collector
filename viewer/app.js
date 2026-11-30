@@ -301,7 +301,7 @@
   let redirectNext = {};          // resourceId → next resourceId in redirect chain
   let redirectPrev = {};          // resourceId → prev resourceId in redirect chain
 
-  // ── ISAP Investigation State ────────────────────────────────────
+  // ── Investigation State ─────────────────────────────────────────
   let operatorMap = {};       // operator_name → Set<domain_node_key>
   let clusterMap = {};        // cluster_name → Set<domain_node_key>
   let parentCluster = {};     // cluster_name → parent_cluster_name
@@ -347,7 +347,7 @@
     highlightMap = map;
   }
 
-  function buildISAPIndexes() {
+  function buildInvestigationIndexes() {
     nodeToDomain = {};
     operatorMap = {};
     clusterMap = {};
@@ -419,7 +419,7 @@
       }
     });
 
-    window._isap = { operatorMap: operatorMap, clusterMap: clusterMap, parentCluster: parentCluster, roleSet: roleSet, sharedIPMap: sharedIPMap, sharedNSMap: sharedNSMap, nodeToDomain: nodeToDomain, graph: graph }; // debug exposure — remove when stable
+    window._investigation = { operatorMap: operatorMap, clusterMap: clusterMap, parentCluster: parentCluster, roleSet: roleSet, sharedIPMap: sharedIPMap, sharedNSMap: sharedNSMap, nodeToDomain: nodeToDomain, graph: graph }; // debug exposure — remove when stable
   }
 
   function buildInvestigationFocusSet() {
@@ -940,7 +940,7 @@
     document.getElementById("investigation-section").classList.add("hidden");
     infoPanel.classList.add("hidden");
     resetGraphState();
-    buildISAPIndexes();
+    buildInvestigationIndexes();
     updateHiddenCount();
   });
 
@@ -1076,7 +1076,7 @@
       if (v > maxVisitedCount) maxVisitedCount = v;
     });
 
-    buildISAPIndexes();
+    buildInvestigationIndexes();
 
     liveMode = false;
     initRenderer();
@@ -1092,15 +1092,15 @@
     if (hiddenContentGroups.size > 0 && attrs.node_type === "resource" && attrs.content_type) {
       if (hiddenContentGroups.has(classifyContent(attrs.content_type))) return true;
     }
-    // ISAP: hide IP/NS nodes unless infrastructure overlay is on; always hide orphans
+    // Investigation overlay: hide IP/NS nodes unless infrastructure overlay is on; always hide orphans
     if (attrs.node_type === "ip_address" || attrs.node_type === "ns_provider") {
       if (!showInfrastructure || graph.degree(key) === 0) return true;
     }
-    // ISAP: role filter (only affects resources)
+    // Investigation overlay: role filter (only affects resources)
     if (hiddenRoles.size > 0 && attrs.node_type === "resource" && attrs.node_role) {
       if (hiddenRoles.has(attrs.node_role)) return true;
     }
-    // ISAP: operator/cluster subgraph filter
+    // Investigation overlay: operator/cluster subgraph filter
     if (investigationFocusSet && !investigationFocusSet.has(key)) return true;
     if (focusSet && !focusSet.has(key)) return true;
     if (bundledResources.has(key)) return true;
@@ -1124,7 +1124,7 @@
     }
   }
 
-  // ── ISAP Contextual Coloring ──────────────────────────────────────
+  // ── Contextual Coloring ───────────────────────────────────────────
   var ROLE_COLORS = {
     entry_point: "#05ffa1",       // mint/green
     redirect_hop: "#fffb96",      // yellow
@@ -1313,7 +1313,7 @@
 
     // Focus mode
     if (focusSet && (!focusSet.has(source) || !focusSet.has(target))) { res.hidden = true; return res; }
-    // ISAP: investigation focus — hide edges outside subgraph
+    // Investigation focus — hide edges outside subgraph
     if (investigationFocusSet && (!investigationFocusSet.has(source) || !investigationFocusSet.has(target))) {
       res.hidden = true; return res;
     }
@@ -2181,19 +2181,19 @@
 
     if (!opSelect || !clSelect) return;
 
-    // Surface the Investigation UI only when the graph actually carries ISAP
+    // Surface the Investigation UI only when the graph actually carries investigation
     // data — a plain HTTP-graph GEXF has none of these edge types and would
     // otherwise get an empty panel. Evaluated on every load rather than only
     // when it changes, so going back to a plain graph hides the panel again.
     var hasInfrastructure = graph.someNode(function (key, attrs) {
       return attrs.node_type === "ip_address" || attrs.node_type === "ns_provider";
     });
-    var hasISAP = Object.keys(operatorMap).length > 0 ||
+    var hasInvestigation = Object.keys(operatorMap).length > 0 ||
                   Object.keys(clusterMap).length > 0 ||
                   Object.keys(roleSet).length > 0 ||
                   hasInfrastructure;
-    investigationSection.classList.toggle("hidden", !hasISAP);
-    if (!hasISAP) return;
+    investigationSection.classList.toggle("hidden", !hasInvestigation);
+    if (!hasInvestigation) return;
 
     // Populate operator dropdown
     opSelect.innerHTML = '<option value="">All</option>';
@@ -2990,7 +2990,7 @@
     // Reindex against whatever graph we're actually about to stream into.
     // Without this, Clear -> Connect left the investigation panel and the
     // domain colouring driven by the previous graph's indexes.
-    buildISAPIndexes();
+    buildInvestigationIndexes();
     liveBuilder = new LiveGraphBuilder(graph);
     liveMode = true;
 
@@ -3129,7 +3129,7 @@
         var v = Number(attrs.visited) || 1;
         if (v > maxVisitedCount) maxVisitedCount = v;
       });
-      buildISAPIndexes();
+      buildInvestigationIndexes();
       initRenderer({ autoStartFA2: false });
     }
   }).catch(function () {}).finally(function () {
