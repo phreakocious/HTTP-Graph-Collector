@@ -695,7 +695,7 @@ describe("updateStats", () => {
   // client -> host -> 4 resources, the 4 collapsed into a bundle the way
   // rebuildBundles draws it: the bundle node, host -> bundle, and the
   // client's edges projected onto the bundle.
-  function stats(hidden = new Set()) {
+  function stats(hidden = new Set(), saveFailed = false) {
     const g = new Graph({ type: "mixed" });
     g.addNode("localhost", { node_type: "client" });
     g.addNode("h", { node_type: "host" });
@@ -712,7 +712,7 @@ describe("updateStats", () => {
     g.addEdge("localhost", "bundle:h");
     const graphStats = { textContent: "" };
     const ctx = sandbox({
-      graph: g, graphStats, bundledResources: bundled,
+      graph: g, graphStats, bundledResources: bundled, saveFailed,
       isNodeHidden: (key) => bundled.has(key) || hidden.has(key),
     }, ["function updateStats() {"]);
     ctx.updateStats();
@@ -725,5 +725,38 @@ describe("updateStats", () => {
 
   it("shows a fraction only for nodes a filter hides", () => {
     assert.equal(stats(new Set(["localhost"])), "5 / 6 nodes, 9 edges · resources collapsed into 1 bundle");
+  });
+  it("says when the graph could not be kept in this browser", () => {
+    assert.match(stats(new Set(), true), / · not kept in this browser: use Save GEXF$/);
+  });
+});
+
+describe("saveGraph", () => {
+  // An IndexedDB stub whose transaction completes or aborts after put(), as
+  // a write past the quota does.
+  function save(outcome) {
+    const seen = { updates: 0 };
+    const tx = { objectStore: () => ({ put() { setTimeout(() => tx[outcome](), 0); } }) };
+    const ctx = sandbox({
+      graph: { order: 1, export: () => ({}) }, originalSizes: {}, saveFailed: false,
+      DB_STORE: "graph", DB_KEY: "current", console: { warn() {} }, setTimeout,
+      updateStats: () => seen.updates++, openDB: () => Promise.resolve({ transaction: () => tx }),
+    }, ["function saveGraph() {"]);
+    return { ctx, seen, settle: () => new Promise((r) => setTimeout(r, 5)) };
+  }
+
+  it("notices an aborted write, and clears the notice when a save succeeds", async () => {
+    // It used to fire put() and forget it: past the quota, the graph stopped
+    // persisting with no sign.
+    const s = save("onabort");
+    s.ctx.saveGraph();
+    await s.settle();
+    assert.equal(s.ctx.saveFailed, true);
+    assert.equal(s.seen.updates, 1);
+    const ok = save("oncomplete");
+    ok.ctx.saveFailed = true;
+    ok.ctx.saveGraph();
+    await ok.settle();
+    assert.equal(ok.ctx.saveFailed, false);
   });
 });

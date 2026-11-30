@@ -703,13 +703,25 @@
     });
   }
 
+  // A write past the storage quota aborts its transaction, not the put().
+  // Say so in the stats line until a save succeeds: the README promises the
+  // viewer keeps the graph.
+  var saveFailed = false;
   function saveGraph() {
     if (!graph || graph.order === 0) return;
     openDB().then(function (db) {
-      var tx = db.transaction(DB_STORE, "readwrite");
-      var data = { graph: graph.export(), originalSizes: originalSizes };
-      tx.objectStore(DB_STORE).put(data, DB_KEY);
-    }).catch(function () {});
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(DB_STORE, "readwrite");
+        tx.oncomplete = resolve;
+        tx.onabort = tx.onerror = function () { reject(tx.error || new Error("transaction aborted")); };
+        tx.objectStore(DB_STORE).put({ graph: graph.export(), originalSizes: originalSizes }, DB_KEY);
+      });
+    }).then(function () {
+      if (saveFailed) { saveFailed = false; updateStats(); }
+    }, function (e) {
+      console.warn("Saving the graph in this browser failed:", e);
+      if (!saveFailed) { saveFailed = true; updateStats(); }
+    });
   }
 
   function scheduleSave() {
@@ -3009,6 +3021,7 @@
     var text = (filtered ? (total - filtered) + " / " : "") + total + " nodes, " +
       (graph.size - drawn.size) + " edges";
     if (bundles) text += " · resources collapsed into " + bundles + (bundles === 1 ? " bundle" : " bundles");
+    if (saveFailed) text += " · not kept in this browser: use Save GEXF";
     graphStats.textContent = text;
   }
 
