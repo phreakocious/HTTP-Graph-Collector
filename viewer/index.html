@@ -45,6 +45,7 @@
         </label>
         <button id="btn-export" class="hidden" data-tip="Download the current graph as a .gexf file">Save GEXF</button>
         <button id="btn-clear" class="hidden" data-tip="Remove all nodes and edges and start fresh">Clear</button>
+        <span id="clear-undo" class="hidden" role="status">Graph cleared · <button id="btn-undo-clear">Undo</button></span>
       </div>
       <span id="file-status" role="alert"></span>
       <span id="graph-stats"></span>
@@ -174,7 +175,8 @@
 
   </div>
 
-  <div id="graph-container"><p id="graph-empty"></p></div>
+  <div id="graph-container"></div>
+  <div class="graph-overlay"><p id="graph-empty"></p></div>
 
   <div id="info-panel" class="hidden">
     <div id="info-header">

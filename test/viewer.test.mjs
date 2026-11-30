@@ -609,7 +609,7 @@ describe("live connection", () => {
       } } } : {},
       graph: new Graph(), renderer: {}, LiveGraphBuilder: function () {},
       buildInvestigationIndexes() {}, stopFA2() {}, killFA2Worker() {}, startKeepAlive() {}, stopKeepAlive() {},
-      initRenderer() {}, scheduleLiveRefresh() {}, updateEmptyState() {},
+      initRenderer() {}, scheduleLiveRefresh() {}, updateEmptyState() {}, dropClearedGraph() {},
       liveState: "off", liveReconnects: 0, liveSettleTimer: null, livePort: null, liveMode: false,
       liveRefreshTimer: null, STORE_URL: "https://store.example/x",
     }, ["function liveOpen() {", "function setLive(state, text) {",
@@ -772,6 +772,12 @@ describe("updateEmptyState", () => {
     return graphEmpty;
   }
 
+  it("lives outside the graph container, which sigma's kill() empties", () => {
+    const html = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf-8");
+    assert.match(html, /<div id="graph-container"><\/div>/);
+    assert.match(html, /id="graph-empty"/);
+  });
+
   it("says what to do in the graph area until there is something to draw", () => {
     // First run used to be 85% empty canvas, with the only instructions in
     // 11px sidebar text.
@@ -779,5 +785,27 @@ describe("updateEmptyState", () => {
     assert.match(empty("connected").textContent, /^Listening\. .*collection is not paused/);
     assert.equal(empty("connected").hidden, false);
     assert.equal(empty("connected", 1).hidden, true);
+  });
+});
+
+describe("undoClear", () => {
+  it("brings back the cleared graph and saves it again, once", () => {
+    // Clear dropped the graph and its saved copy at once, beside Save GEXF.
+    const calls = [];
+    const kept = new Graph();
+    kept.addNode("a");
+    const clearUndo = { classList: { add: () => calls.push("hide undo") } };
+    const ctx = sandbox({
+      graph: null, originalSizes: {}, maxVisitedCount: 1, clearUndo,
+      clearedGraph: { graph: kept, originalSizes: { a: 3 }, maxVisitedCount: 7 },
+      buildInvestigationIndexes: () => calls.push("index"),
+      initRenderer: (o) => calls.push("render " + JSON.stringify(o)), saveGraph: () => calls.push("save"),
+    }, ["function dropClearedGraph() {", "function undoClear() {"]);
+    ctx.undoClear();
+    assert.equal(ctx.graph, kept);
+    assert.equal(ctx.maxVisitedCount, 7);
+    assert.deepEqual(calls, ["hide undo", "index", 'render {"autoStartFA2":false}', "save"]);
+    ctx.undoClear();
+    assert.equal(calls.length, 4);
   });
 });

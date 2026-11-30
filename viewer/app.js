@@ -961,11 +961,37 @@
     URL.revokeObjectURL(url);
   });
 
+  // Clear keeps the graph in memory until the next load or connect, so one
+  // slip beside Save GEXF does not lose a capture session.
+  var clearedGraph = null;
+  const clearUndo = document.getElementById("clear-undo");
+  const btnUndoClear = document.getElementById("btn-undo-clear");
+  function dropClearedGraph() {
+    clearedGraph = null;
+    clearUndo.classList.add("hidden");
+  }
+  function undoClear() {
+    if (!clearedGraph) return;
+    graph = clearedGraph.graph;
+    originalSizes = clearedGraph.originalSizes;
+    maxVisitedCount = clearedGraph.maxVisitedCount;
+    dropClearedGraph();
+    buildInvestigationIndexes();
+    initRenderer({ autoStartFA2: false });
+    saveGraph();
+  }
+  btnUndoClear.addEventListener("click", undoClear);
+
   btnClear.addEventListener("click", function () {
     disconnectLive();
     stopFA2();
     killFA2Worker();
     if (renderer) { renderer.kill(); renderer = null; }
+    if (graph && graph.order > 0) {
+      clearedGraph = { graph: graph, originalSizes: originalSizes, maxVisitedCount: maxVisitedCount };
+      clearUndo.classList.remove("hidden");
+      btnUndoClear.focus(); // Clear itself is about to hide
+    }
     graph = null;
     originalSizes = {};
     clearSavedGraph();
@@ -1093,6 +1119,7 @@
       return;
     }
     fileStatus.textContent = "";
+    dropClearedGraph();
     disconnectLive();
     stopFA2();
     killFA2Worker();
@@ -3087,7 +3114,7 @@
     localStorage.setItem("httpgraph-ext-id", extId);
 
     disconnectLive();
-    if (!retry) liveReconnects = 0;
+    if (!retry) { liveReconnects = 0; dropClearedGraph(); }
     stopFA2();
     killFA2Worker();
 
