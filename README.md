@@ -2,6 +2,8 @@
 
 **HTTP Graph Collector** builds a live, interactive graph of web relationships as you browse. Watch domains, hosts, and resources connect in real time — see how sites load dependencies, where redirects go, and which third parties are involved.
 
+<img src="docs/example.png" width="393" alt="The live viewer: request nodes from wix.com, parastorage.com and deviantart.net fanning out from the localhost client node">
+
 ### Live Viewer
 
 Click **Open Viewer** in the extension popup. It opens [nullphase.net/hg](https://nullphase.net/hg) with your extension ID already handed over, so all that is left is Connect — tick Auto-connect and even that goes away. Opening the viewer on its own still works: click the ID in the popup to copy it, and paste it in. Every HTTP request you make instantly appears as a node in the graph. Domains are automatically colored, and the force-directed layout organizes the structure as it grows. All data stays local to your browser — the viewer page talks directly to the extension through Chrome's messaging API. Nothing is sent over the network.
