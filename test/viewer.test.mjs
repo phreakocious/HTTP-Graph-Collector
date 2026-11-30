@@ -145,6 +145,23 @@ describe("showNodeInfo (resource)", () => {
   });
 });
 
+describe("showNodeInfo (bundle)", () => {
+  it("says how many resources a bundle collapses, in words, not its raw keys", () => {
+    const g = new Graph();
+    g.addNode("bundle:h.example", {
+      node_type: "bundle", label: "h.example (42)", domain: "example.", bundleHost: "h.example", bundleCount: 42,
+    });
+    const ctx = sandbox({
+      graph: g, infoPanel: panel(), infoContent: el(), document: { getElementById: () => null }, theme,
+      TYPE_COLORS: {}, ROLE_COLORS: {},
+    }, ["function infoAttrRows(attrs, shown) {", "function showNodeInfo(nodeKey) {"]);
+    ctx.showNodeInfo("bundle:h.example");
+    const html = ctx.infoContent.innerHTML;
+    assert.ok(html.includes(">42 resources from h.example<"), html);
+    assert.ok(!/bundleHost|bundleCount/.test(html), html);
+  });
+});
+
 describe("initRenderer", () => {
   it("rebuilds the redirect index after resetting per-graph state", () => {
     // Regression: loadGexf and the IndexedDB restore built the index, then

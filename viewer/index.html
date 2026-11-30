@@ -27,6 +27,7 @@
   <div id="sidebar">
     <h1>HTTP Graph Viewer</h1>
     <p class="hint">Visualize your browsing as a network graph using the <a href="https://chromewebstore.google.com/detail/http-graph-collector/lkkdeokncfjlinldgikoabgknklnnkoe" target="_blank">HTTP Graph Collector</a> extension. Connect live to stream requests in real time, or load a saved graph. All data stays local to your browser.</p>
+    <p class="hint small-screen-note">Made for a desktop browser: live mode needs desktop Chrome with the extension.</p>
 
     <section id="live-section">
       <h2>Live</h2>
@@ -175,6 +176,7 @@
 
   </div>
 
+  <button id="btn-sidebar" aria-controls="sidebar" aria-expanded="true" aria-label="Hide the sidebar">‹</button>
   <div id="graph-container"></div>
   <div class="graph-overlay"><p id="graph-empty"></p></div>
 

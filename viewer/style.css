@@ -332,6 +332,22 @@ input[type="checkbox"] { accent-color: var(--accent-cyan); }
 }
 #graph-container { background: var(--bg-page); }
 
+/* On the graph's edge, so it stays when the sidebar hides. */
+#btn-sidebar {
+  position: absolute;
+  top: 12px;
+  left: 292px;
+  z-index: 10;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+body.sidebar-hidden #sidebar { display: none; }
+body.sidebar-hidden #graph-container, body.sidebar-hidden .graph-overlay { left: 0; }
+body.sidebar-hidden #btn-sidebar { left: 12px; }
+.small-screen-note { display: none; }
+@media (max-width: 600px) { .small-screen-note { display: block; } }
+
 /* A sibling of the graph, not a child: sigma's kill() empties its container. */
 .graph-overlay {
   display: flex;

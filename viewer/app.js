@@ -825,6 +825,16 @@
   }
   setLive("off", "Disconnected");
 
+  // The sidebar is a fixed 280px: hiding it gives a small window to the graph.
+  const btnSidebar = document.getElementById("btn-sidebar");
+  btnSidebar.addEventListener("click", function () {
+    var open = document.body.classList.toggle("sidebar-hidden") === false;
+    btnSidebar.setAttribute("aria-expanded", String(open));
+    btnSidebar.setAttribute("aria-label", open ? "Hide the sidebar" : "Show the sidebar");
+    btnSidebar.textContent = open ? "‹" : "›";
+    if (renderer) { renderer.resize(); renderer.refresh(); }
+  });
+
   // ── Draggable info panel ──────────────────────────────────────────
   (function () {
     var dragging = false, offX = 0, offY = 0;
@@ -2875,6 +2885,11 @@
         });
       }
 
+    } else if (nodeType === "bundle") {
+      // A drawing aid, not a capture: say what it stands for, not its keys.
+      html += '<div class="info-row"><span class="attr-key">collapsed</span><span class="attr-val">' +
+        escapeHtml(attrs.bundleCount + " resources from " + attrs.bundleHost) + '</span></div>';
+      html += infoAttrRows(attrs, ["bundleHost", "bundleCount", "label"]);
     } else {
       html += infoAttrRows(attrs);
     }
