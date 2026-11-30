@@ -1561,6 +1561,7 @@
   var fa2Generation = 0;         // bumped by every start/stop; stale awaits bail out
   var fa2WorkerBlobUrl = null;
   var fa2NodeKeys = null;   // ordered node keys for position mapping
+  var fa2LatestPositions = null; // newest worker positions not yet applied
   var fa2UseWorker = false; // whether web worker is available
   var fa2Settings = {};     // current FA2 algorithm settings
   var fa2Iters = 5;         // iterations per tick
@@ -1828,13 +1829,21 @@
         if (e.data.type === "ready") {
           fa2Worker.postMessage({ type: "start", settings: fa2Settings, iters: fa2Iters, settleThreshold: fa2SettleThreshold });
         } else if (e.data.type === "positions") {
-          var buf = new Float64Array(e.data.buffer);
-          for (var i = 0; i < fa2NodeKeys.length; i++) {
-            graph.mergeNodeAttributes(fa2NodeKeys[i], {
-              x: buf[i * 2], y: buf[i * 2 + 1]
-            });
-          }
-          if (renderer) renderer.refresh();
+          // Keep only the newest buffer and apply it once per frame: a worker
+          // tick shorter than a render must not queue messages without bound.
+          // No refresh(): each merge refreshes its node in sigma, and sigma
+          // renders once per frame.
+          var pending = !fa2LatestPositions;
+          fa2LatestPositions = { gen: e.data.gen, keys: fa2NodeKeys, buffer: e.data.buffer };
+          if (pending) requestAnimationFrame(function () {
+            var p = fa2LatestPositions;
+            fa2LatestPositions = null;
+            if (!p || p.gen !== fa2Generation) return;
+            var buf = new Float64Array(p.buffer);
+            for (var i = 0; i < p.keys.length; i++) {
+              graph.mergeNodeAttributes(p.keys[i], { x: buf[i * 2], y: buf[i * 2 + 1] });
+            }
+          });
         } else if (e.data.type === "idle") {
           fa2Idle = true;
           fa2CooldownUntil = Date.now() + 8000;
@@ -1915,7 +1924,6 @@
       });
     }
     applyLayoutPositions(fa2LayoutGraph);
-    if (renderer) renderer.refresh();
     fa2FrameId = requestAnimationFrame(runFA2Sync);
   }
 

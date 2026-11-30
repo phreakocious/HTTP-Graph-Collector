@@ -197,7 +197,7 @@ describe("startFA2 worker ownership", () => {
 
   // createFA2Worker() awaits two fetches; here each call hands back a promise
   // the test resolves by hand, so Start/Stop can interleave with it.
-  function deferred() {
+  function deferred(globals = {}) {
     const pending = [];
     const ctx = sandbox(
       {
@@ -209,6 +209,7 @@ describe("startFA2 worker ownership", () => {
         buildLayoutGraph: () => ({ order: 1, forEachNode() {}, export: () => ({}) }),
         createFA2Worker: () => new Promise((resolve) => pending.push(resolve)),
         URL: { revokeObjectURL() {} },
+        ...globals,
       },
       ["async function startFA2() {", "function stopFA2() {", "function killFA2Worker() {"]
     );
@@ -286,6 +287,55 @@ describe("startFA2 worker ownership", () => {
     assert.equal(w.posted.length, 3, "the first run's ready must not start the second");
     w.onmessage({ data: { type: "ready", gen: w.posted[2].gen } });
     assert.equal(w.posted[3].type, "start");
+  });
+
+  // Each positions message used to merge, then refresh() the whole graph: 53 ms
+  // at 11K nodes against a 25 ms worker tick, so messages queued without bound.
+  describe("positions", () => {
+    async function running() {
+      const g = new Graph();
+      g.addNode("a", { x: 0, y: 0 }); g.addNode("b", { x: 0, y: 0 });
+      const frames = [], log = [];
+      const { ctx, resolveNext } = deferred({
+        graph: g, fa2LatestPositions: null,
+        renderer: { refresh: () => log.push("refresh") },
+        requestAnimationFrame: (f) => frames.push(f),
+        buildLayoutGraph: () => ({ order: 2, forEachNode: (f) => ["a", "b"].forEach((k) => f(k)), export: () => ({}) }),
+      });
+      const w = fakeWorker();
+      ctx.startFA2(); resolveNext(w); await tick();
+      const send = (...xy) => w.onmessage({ data: { type: "positions", gen: w.posted[0].gen, buffer: new Float64Array(xy).buffer } });
+      return { g, ctx, frames, log, send };
+    }
+
+    it("are applied in a frame, the newest only, with no whole-graph refresh", async () => {
+      const { g, frames, log, send } = await running();
+      send(1, 1, 2, 2); send(3, 3, 4, 4);
+      assert.equal(frames.length, 1, "one frame for any number of messages");
+      frames[0]();
+      assert.deepEqual([g.getNodeAttribute("a", "x"), g.getNodeAttribute("b", "y")], [3, 4]);
+      assert.deepEqual(log, [], "each moved node already refreshes itself in sigma");
+    });
+
+    it("received before Stop are not applied after it", async () => {
+      const { g, ctx, frames, send } = await running();
+      send(1, 1, 2, 2); ctx.stopFA2();
+      frames.forEach((f) => f());
+      assert.equal(g.getNodeAttribute("a", "x"), 0);
+    });
+
+    it("on the main thread move nodes with no whole-graph refresh", () => {
+      const log = [];
+      const ctx = sandbox({
+        fa2Running: true, fa2UseWorker: false, fa2LayoutGraph: {}, fa2Iters: 1, fa2Settings: { multiFocal: false }, fa2FrameId: null,
+        readFA2Settings() {}, graphologyLibrary: { layoutForceAtlas2: { assign: () => log.push("assign") } },
+        applyLayoutPositions: () => log.push("apply"), renderer: { refresh: () => log.push("refresh") },
+        requestAnimationFrame: () => 7,
+      }, ["function runFA2Sync() {"]);
+      ctx.runFA2Sync();
+      assert.deepEqual(log, ["assign", "apply"]);
+      assert.equal(ctx.fa2FrameId, 7);
+    });
   });
 });
 
