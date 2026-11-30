@@ -610,7 +610,25 @@
         toRemove.push(key);
       }
     });
-    toRemove.forEach(function (k) { graph.dropNode(k); });
+    // shortcut: sigma 3.0.2 re-indexes the whole graph for every dropped edge
+    // or node (refresh() with no partialGraph), so this drop took seconds per
+    // live flush past a few thousand nodes. Detach it, do the per-key cleanup
+    // its handlers would (a stale hovered key throws when drawn), and let the
+    // caller's refresh() re-index once. Re-check on a sigma upgrade.
+    var detach = !!renderer && typeof renderer.unbindGraphHandlers === "function" &&
+      typeof renderer.removeNode === "function";
+    if (detach) renderer.unbindGraphHandlers();
+    try {
+      toRemove.forEach(function (k) {
+        if (detach) {
+          graph.forEachEdge(k, function (e) { renderer.removeEdge(e); });
+          renderer.removeNode(k);
+        }
+        graph.dropNode(k);
+      });
+    } finally {
+      if (detach) renderer.bindGraphHandlers();
+    }
     bundledResources.clear();
 
     if (!bundleEnabled) return membershipChanged();

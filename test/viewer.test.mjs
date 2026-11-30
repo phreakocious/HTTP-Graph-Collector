@@ -302,7 +302,7 @@ function hostsGraph(hosts = ["h1", "h2"], globals = {}, signatures = []) {
     }
   }
   const ctx = sandbox(
-    { graph: g, expandedHosts: new Set(), bundlePositions: {}, bundledResources: new Set(), bundleEnabled: true, originalSizes: {}, parseDomain: (h) => h + ".", ...globals },
+    { graph: g, renderer: null, expandedHosts: new Set(), bundlePositions: {}, bundledResources: new Set(), bundleEnabled: true, originalSizes: {}, parseDomain: (h) => h + ".", ...globals },
     ["function accumulateEdge(g, srcId, dstId, attrs, undirected) {", "function hostOfResource(resourceId) {",
       "function shouldExtract(resourceId, hostId) {", "function rebuildBundles() {", ...signatures]
   );
@@ -310,6 +310,27 @@ function hostsGraph(hosts = ["h1", "h2"], globals = {}, signatures = []) {
 }
 
 describe("rebuildBundles", () => {
+  it("detaches sigma while it drops the old bundles, and reattaches even on a throw", () => {
+    // sigma 3.0.2 re-indexes the whole graph for every dropped edge or node:
+    // with it listening, this drop took 1.7 s per live flush at 2751 nodes.
+    const log = [];
+    const renderer = {
+      unbindGraphHandlers: () => log.push("unbind"), bindGraphHandlers: () => log.push("bind"),
+      removeEdge: () => log.push("removeEdge"), removeNode: (k) => log.push("removeNode " + k),
+    };
+    const { g, ctx } = hostsGraph(["h1"], { renderer });
+    g.on("nodeDropped", (e) => log.push("dropped " + e.key));
+    ctx.rebuildBundles(); // forms bundle:h1
+    log.length = 0;
+    ctx.rebuildBundles(); // drops it, then forms it again
+    assert.deepEqual(log, ["unbind", "removeEdge", "removeNode bundle:h1", "dropped bundle:h1", "bind"]);
+
+    renderer.removeNode = () => { throw new Error("boom"); };
+    log.length = 0;
+    assert.throws(() => ctx.rebuildBundles(), /boom/);
+    assert.equal(log[log.length - 1], "bind");
+  });
+
   it("keeps a redirect between two collapsed hosts, with its direction and type", () => {
     // The redirect h1/a → h2/a has a bundled resource at BOTH ends; the old
     // neighbor walk skipped it, so the only relationship between the hosts
