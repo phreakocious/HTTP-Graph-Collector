@@ -7,19 +7,21 @@
   let theme = {};
   function initTheme() {
     var style = getComputedStyle(document.documentElement);
+    var v = function (name) { return style.getPropertyValue(name).trim(); };
     theme = {
-      bgPage: style.getPropertyValue('--bg-page').trim() || "#0d0221",
-      bgCard: style.getPropertyValue('--bg-card').trim() || "#150533",
-      border: style.getPropertyValue('--border').trim() || "#3d1a7a",
-      textPrimary: style.getPropertyValue('--text-primary').trim() || "#f0e6ff",
-      textSecondary: style.getPropertyValue('--text-secondary').trim() || "#b8a0d4",
-      textMuted: style.getPropertyValue('--text-muted').trim() || "#7a5fa0",
-      accentPink: style.getPropertyValue('--accent-pink').trim() || "#ff71ce",
-      accentCyan: style.getPropertyValue('--accent-cyan').trim() || "#01cdfe",
-      accentViolet: style.getPropertyValue('--accent-violet').trim() || "#b967ff",
-      accentYellow: style.getPropertyValue('--accent-yellow').trim() || "#fffb96",
-      accentMint: style.getPropertyValue('--accent-mint').trim() || "#05ffa1",
-      red: style.getPropertyValue('--red').trim() || "#ef4444",
+      bgPage: v('--bg-page'),
+      bgCard: v('--bg-card'),
+      border: v('--border'),
+      textPrimary: v('--text-primary'),
+      textSecondary: v('--text-secondary'),
+      textMuted: v('--text-muted'),
+      accentPink: v('--accent-pink'),
+      accentCyan: v('--accent-cyan'),
+      accentViolet: v('--accent-violet'),
+      accentYellow: v('--accent-yellow'),
+      accentMint: v('--accent-mint'),
+      accentOrange: v('--accent-orange'),
+      red: v('--red'),
     };
   }
   initTheme();
@@ -789,7 +791,7 @@
   (function () {
     var dragging = false, offX = 0, offY = 0;
     infoHeader.addEventListener("mousedown", function (e) {
-      if (e.target === infoClose) return;
+      if (e.target.closest("button")) return;
       dragging = true;
       var rect = infoPanel.getBoundingClientRect();
       offX = e.clientX - rect.left;
@@ -1010,7 +1012,7 @@
         allowInvalidContainer: true,
         labelRenderedSizeThreshold: 6,
         labelFont: "Oxanium, sans-serif",
-        labelColor: { color: "#f0e6ff" },
+        labelColor: { color: theme.textPrimary },
         defaultEdgeColor: theme.border,
         defaultEdgeType: "arrow",
         defaultDrawNodeHover: drawNodeHover,
@@ -1125,18 +1127,25 @@
   }
 
   // ── Contextual Coloring ───────────────────────────────────────────
+  // entry_point was mint, which collapses into redirect_hop's yellow under
+  // protanopia (OKLab delta E 3.3). Violet keeps every pair above 13.
   var ROLE_COLORS = {
-    entry_point: "#05ffa1",       // mint/green
-    redirect_hop: "#fffb96",      // yellow
-    landing: "#ff9f43",           // orange
-    monetization: "#ef4444",      // red
-    commercial_relay: "#01cdfe",  // cyan/blue
+    entry_point: theme.accentViolet,
+    redirect_hop: theme.accentYellow,
+    landing: theme.accentOrange,
+    monetization: theme.red,
+    commercial_relay: theme.accentCyan,
   };
 
+  // Operators, clusters and shared-IP groups. Only the hues that stay apart:
+  // the old 10-slot list paired near-duplicates (#ff6b6b beside #ff71ce,
+  // #ffd700 beside #fffb96). A group past the last slot gets the neutral
+  // instead of reusing a hue, so two groups never share a color.
   var OPERATOR_PALETTE = [
-    "#ff71ce", "#01cdfe", "#05ffa1", "#fffb96", "#b967ff",
-    "#ff9f43", "#ef4444", "#7afcff", "#ffd700", "#ff6b6b",
+    theme.accentPink, theme.accentCyan, theme.accentMint,
+    theme.accentViolet, theme.accentOrange, theme.red,
   ];
+  function groupColor(i) { return OPERATOR_PALETTE[i] || theme.textPrimary; }
 
   // Returns { color: <raw hex/named>, alpha: <0-1> } — never pre-blended.
   // Callers that need a final display color should pass through toRGBA themselves.
@@ -1171,7 +1180,7 @@
       var opNames = Object.keys(operatorMap);
       for (var i = 0; i < opNames.length; i++) {
         if (myDomain && operatorMap[opNames[i]].has(myDomain)) {
-          return { color: OPERATOR_PALETTE[i % OPERATOR_PALETTE.length], alpha: 1 };
+          return { color: groupColor(i), alpha: 1 };
         }
       }
       return { color: theme.textMuted, alpha: 0.25 };
@@ -1191,7 +1200,7 @@
       var clNames = Object.keys(clusterMap);
       for (var j = 0; j < clNames.length; j++) {
         if (myDomain && clusterMap[clNames[j]].has(myDomain)) {
-          return { color: OPERATOR_PALETTE[j % OPERATOR_PALETTE.length], alpha: 1 };
+          return { color: groupColor(j), alpha: 1 };
         }
       }
       return { color: theme.textMuted, alpha: 0.25 };
@@ -1204,7 +1213,7 @@
       var ipKeys = Object.keys(sharedIPMap);
       for (var k = 0; k < ipKeys.length; k++) {
         if (sharedIPMap[ipKeys[k]].has(domKey)) {
-          return { color: OPERATOR_PALETTE[k % OPERATOR_PALETTE.length], alpha: 1 };
+          return { color: groupColor(k), alpha: 1 };
         }
       }
       return { color: theme.textMuted, alpha: 0.25 };
@@ -1270,29 +1279,25 @@
     return res;
   }
 
-  function toRGBA(col, alpha) {
-    var r = 113, g = 10, b = 255;
-    if (col) {
-      if (col.startsWith("rgba(") || col.startsWith("rgb(")) {
-        var parts = col.match(/\d+/g);
-        if (parts && parts.length >= 3) {
-          r = parseInt(parts[0]);
-          g = parseInt(parts[1]);
-          b = parseInt(parts[2]);
-        }
-      } else if (col.startsWith("#") && col.length === 7) {
-        r = parseInt(col.substring(1, 3), 16);
-        g = parseInt(col.substring(3, 5), 16);
-        b = parseInt(col.substring(5, 7), 16);
-      }
+  function parseRGB(col) {
+    if (col && (col.startsWith("rgba(") || col.startsWith("rgb("))) {
+      var parts = col.match(/\d+/g);
+      if (parts && parts.length >= 3) return [parseInt(parts[0]), parseInt(parts[1]), parseInt(parts[2])];
+    } else if (col && col.startsWith("#") && col.length === 7) {
+      return [parseInt(col.substring(1, 3), 16), parseInt(col.substring(3, 5), 16), parseInt(col.substring(5, 7), 16)];
     }
-    // Manually mix with the page background color (#0d0221 / rgb(13, 2, 33)) 
-    // to simulate opacity without relying on WebGL alpha blending.
+    return null;
+  }
+
+  function toRGBA(col, alpha) {
+    var c = parseRGB(col) || parseRGB(theme.accentViolet);
+    // Manually mix with the page background color to simulate opacity
+    // without relying on WebGL alpha blending.
     // This prevents bright hairballs where overlapping transparent edges add up to white.
-    var bgR = 13, bgG = 2, bgB = 33;
-    var finalR = Math.round(r * alpha + bgR * (1 - alpha));
-    var finalG = Math.round(g * alpha + bgG * (1 - alpha));
-    var finalB = Math.round(b * alpha + bgB * (1 - alpha));
+    var bg = parseRGB(theme.bgPage);
+    var finalR = Math.round(c[0] * alpha + bg[0] * (1 - alpha));
+    var finalG = Math.round(c[1] * alpha + bg[1] * (1 - alpha));
+    var finalB = Math.round(c[2] * alpha + bg[2] * (1 - alpha));
     return "rgb(" + finalR + "," + finalG + "," + finalB + ")";
   }
 
@@ -2019,7 +2024,7 @@
       cb.dataset.type = type;
       var swatch = document.createElement("span");
       swatch.className = "swatch";
-      swatch.style.background = TYPE_COLORS[type] || "#888";
+      swatch.style.background = TYPE_COLORS[type] || theme.textMuted;
       label.appendChild(cb);
       label.appendChild(swatch);
       label.appendChild(document.createTextNode(" " + type));
@@ -2267,7 +2272,7 @@
       cb.dataset.role = role;
       var swatch = document.createElement("span");
       swatch.className = "role-swatch";
-      swatch.style.background = ROLE_COLORS[role] || "#888";
+      swatch.style.background = ROLE_COLORS[role] || theme.textMuted;
       label.appendChild(cb);
       label.appendChild(swatch);
       label.appendChild(document.createTextNode(" " + role.replace(/_/g, " ")));
@@ -2474,6 +2479,8 @@
     if (!graph || !graph.hasEdge(edgeKey)) { infoPanel.classList.add("hidden"); return; }
     var infoTitle = document.getElementById("info-title");
     if (infoTitle) infoTitle.textContent = "Edge Info";
+    var infoActions = document.getElementById("info-actions");
+    if (infoActions) infoActions.classList.add("hidden");
     var attrs = graph.getEdgeAttributes(edgeKey);
     var source = graph.source(edgeKey);
     var target = graph.target(edgeKey);
@@ -2589,7 +2596,7 @@
   }
 
   function infoClickable(label, type, value) {
-    return '<span class="info-link" data-type="' + escapeHtml(type) + '" data-value="' + escapeHtml(value) + '">' + escapeHtml(label) + '</span>';
+    return '<button class="info-link" data-type="' + escapeHtml(type) + '" data-value="' + escapeHtml(value) + '">' + escapeHtml(label) + '</button>';
   }
 
   function infoSection(title) {
@@ -2617,6 +2624,8 @@
     if (!graph || !graph.hasNode(nodeKey)) { infoPanel.classList.add("hidden"); return; }
     var infoTitle = document.getElementById("info-title");
     if (infoTitle) infoTitle.textContent = "Node Info";
+    var infoActions = document.getElementById("info-actions");
+    if (infoActions) { infoActions.dataset.node = nodeKey; infoActions.classList.remove("hidden"); }
     var attrs = graph.getNodeAttributes(nodeKey);
     var html = "";
     var nodeType = attrs.node_type || "";
@@ -2834,37 +2843,67 @@
 
   // ── Context Menu (right-click) ──────────────────────────────────
   var contextTarget = null;
+  var menuOpener = null;  // the Actions button, when the menu was opened from it
+
+  function openContextMenu(node, x, y) {
+    contextTarget = node;
+    var attrs = graph.getNodeAttributes(node);
+    var isHidden = manuallyHidden.has(node);
+    var menuHtml =
+      '<div class="menu-label">' + escapeHtml(attrs.label || node) + '</div>' +
+      '<button class="menu-item" data-action="' + (isHidden ? "unhide" : "hide") + '">' +
+        (isHidden ? "Unhide node" : "Hide node") +
+      '</button>' +
+      '<button class="menu-item" data-action="hide-neighbors">Hide neighbors</button>';
+    if (attrs.node_type === "bundle" && attrs.bundleHost) {
+      menuHtml += '<button class="menu-item" data-action="expand-bundle">Expand resources</button>';
+    } else if (attrs.node_type === "host" && bundleEnabled) {
+      var isExpanded = expandedHosts.has(node);
+      menuHtml += '<button class="menu-item" data-action="' + (isExpanded ? "collapse-host" : "expand-host") + '">' +
+        (isExpanded ? "Collapse resources" : "Expand resources") + '</button>';
+    }
+    contextMenu.innerHTML = menuHtml;
+    contextMenu.classList.remove("hidden");
+    // Keep it on screen: the Actions button sits near the right edge.
+    contextMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - contextMenu.offsetWidth - 4)) + "px";
+    contextMenu.style.top = Math.max(4, Math.min(y, window.innerHeight - contextMenu.offsetHeight - 4)) + "px";
+    contextMenu.querySelector(".menu-item").focus();
+  }
+
+  // Escape and a chosen action hand focus back to the Actions button.
+  function closeContextMenu() {
+    contextMenu.classList.add("hidden");
+    contextTarget = null;
+    if (menuOpener) menuOpener.focus();
+    menuOpener = null;
+  }
 
   function setupContextMenu() {
     renderer.on("rightClickNode", function (payload) {
       payload.event.original.preventDefault();
-      contextTarget = payload.node;
-      var attrs = graph.getNodeAttributes(payload.node);
-      var isHidden = manuallyHidden.has(payload.node);
-      var menuHtml =
-        '<div class="menu-label">' + escapeHtml(attrs.label || payload.node) + '</div>' +
-        '<div class="menu-item" data-action="' + (isHidden ? "unhide" : "hide") + '">' +
-          (isHidden ? "Unhide node" : "Hide node") +
-        '</div>' +
-        '<div class="menu-item" data-action="hide-neighbors">Hide neighbors</div>';
-      if (attrs.node_type === "bundle" && attrs.bundleHost) {
-        menuHtml += '<div class="menu-item" data-action="expand-bundle">Expand resources</div>';
-      } else if (attrs.node_type === "host" && bundleEnabled) {
-        var isExpanded = expandedHosts.has(payload.node);
-        menuHtml += '<div class="menu-item" data-action="' + (isExpanded ? "collapse-host" : "expand-host") + '">' +
-          (isExpanded ? "Collapse resources" : "Expand resources") + '</div>';
-      }
-      contextMenu.innerHTML = menuHtml;
-      contextMenu.classList.remove("hidden");
-      contextMenu.style.left = payload.event.original.clientX + "px";
-      contextMenu.style.top = payload.event.original.clientY + "px";
+      menuOpener = null;
+      openContextMenu(payload.node, payload.event.original.clientX, payload.event.original.clientY);
     });
   }
 
-  // Dismiss context menu on any click
+  // The keyboard route to the same menu: search selects a node and opens its info.
+  document.getElementById("info-actions").addEventListener("click", function (e) {
+    e.stopPropagation();  // the document click below would close the menu at once
+    if (!graph || !graph.hasNode(this.dataset.node)) return;
+    var r = this.getBoundingClientRect();
+    menuOpener = this;
+    openContextMenu(this.dataset.node, r.left, r.bottom + 4);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !contextMenu.classList.contains("hidden")) closeContextMenu();
+  });
+
+  // Dismiss context menu on any click. No refocus: the click put focus where it wanted.
   document.addEventListener("click", function () {
     contextMenu.classList.add("hidden");
     contextTarget = null;
+    menuOpener = null;
   });
 
   // Suppress browser context menu on the graph container
@@ -2895,8 +2934,8 @@
     }
 
     updateHiddenCount();
-    contextMenu.classList.add("hidden");
-    contextTarget = null;
+    updateStats();
+    closeContextMenu();
     if (renderer) renderer.refresh();
     restartFA2IfRunning();
   });
@@ -2913,6 +2952,7 @@
   // Show/hide hidden nodes toggle
   showHiddenCb.addEventListener("change", function () {
     showHidden = showHiddenCb.checked;
+    updateStats();
     if (renderer) renderer.refresh();
     restartFA2IfRunning();
   });
@@ -3189,6 +3229,27 @@
     document.addEventListener("mouseout", function (e) {
       var el = e.target.closest("[data-tip]");
       if (el && el === current) hide();
+    });
+
+    // Keyboard focus shows the tip at once; a mouse click focuses without one.
+    document.addEventListener("focusin", function (e) {
+      var el = e.target.closest("[data-tip]");
+      if (!el || el === current || !e.target.matches(":focus-visible")) return;
+      hide();
+      current = el;
+      show(el);
+    });
+
+    document.addEventListener("focusout", function (e) {
+      var el = e.target.closest("[data-tip]");
+      if (el && el === current) hide();
+    });
+
+    // Screen readers get the tip as the control's description. A tip on a
+    // wrapper (a label, a setting row) describes the control inside it.
+    document.querySelectorAll("[data-tip]").forEach(function (el) {
+      var target = el.matches("button, input, select") ? el : el.querySelector("button, input, select");
+      if (target) target.setAttribute("aria-description", el.getAttribute("data-tip"));
     });
 
     document.addEventListener("mousedown", function () { hide(); });

@@ -568,3 +568,19 @@ describe("buildLayoutGraph", () => {
     assert.equal(lg.getNodeAttribute("h", "domain"), "example.com.");
   });
 });
+
+describe("toRGBA", () => {
+  const ctx = (bgPage) => sandbox({ parseInt, theme: { bgPage, accentViolet: "#ffffff" } },
+    ["function parseRGB(col) {", "function toRGBA(col, alpha) {"]);
+
+  it("blends toward the bg-page token, not a hard-coded ground", () => {
+    // It used to mix toward a literal rgb(13, 2, 33), so retheming the page
+    // left every dimmed node and edge tinted with the old background.
+    assert.equal(ctx("#102030").toRGBA("#ffffff", 0), "rgb(16,32,48)");
+    assert.equal(ctx("#000000").toRGBA("rgb(200, 100, 50)", 0.5), "rgb(100,50,25)");
+  });
+
+  it("falls back to the violet token for a color it cannot parse", () => {
+    assert.equal(ctx("#000000").toRGBA("#888", 1), "rgb(255,255,255)");
+  });
+});
