@@ -331,6 +331,22 @@ input[type="checkbox"] { accent-color: var(--accent-cyan); }
   background: var(--bg-page);
 }
 
+/* Above sigma's canvases, which it appends to the container and removes on kill. */
+#graph-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  max-width: 34ch;
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
 #graph-container::before {
   content: '';
   position: absolute;

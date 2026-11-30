@@ -793,6 +793,7 @@
   const showHiddenLabel = document.getElementById("show-hidden-label");
   const hiddenCountSpan = document.getElementById("hidden-count");
   const container = document.getElementById("graph-container");
+  const graphEmpty = document.getElementById("graph-empty");
   const extIdInput = document.getElementById("ext-id");
   const btnLive = document.getElementById("btn-live");
   const autoConnectCb = document.getElementById("auto-connect");
@@ -812,6 +813,15 @@
       : state === "error" || state === "retrying" ? "error" : "disconnected";
     btnLive.textContent = liveOpen() ? "Disconnect" : "Connect";
     btnLive.classList.toggle("active", liveOpen());
+    updateEmptyState();
+  }
+
+  // What to do next, in the graph area itself while it has nothing to draw.
+  function updateEmptyState() {
+    graphEmpty.classList.toggle("hidden", !!graph && graph.order > 0);
+    graphEmpty.textContent = liveState === "connected"
+      ? "Listening. Browse in another tab and requests appear here. Nothing arriving? Check that collection is not paused in the extension popup."
+      : liveOpen() ? "Connecting to the extension…" : "Connect to the extension, or drop a .gexf here.";
   }
   setLive("off", "Disconnected");
 
@@ -976,6 +986,7 @@
       searchSection, focusSection, filterSection].forEach(function (el) {
       el.classList.toggle("hidden", !has);
     });
+    updateEmptyState();
   }
 
   // Per-graph UI state. Shared by initRenderer and the Clear button so the two

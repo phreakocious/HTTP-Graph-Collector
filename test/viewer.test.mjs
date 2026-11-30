@@ -609,7 +609,7 @@ describe("live connection", () => {
       } } } : {},
       graph: new Graph(), renderer: {}, LiveGraphBuilder: function () {},
       buildInvestigationIndexes() {}, stopFA2() {}, killFA2Worker() {}, startKeepAlive() {}, stopKeepAlive() {},
-      initRenderer() {}, scheduleLiveRefresh() {},
+      initRenderer() {}, scheduleLiveRefresh() {}, updateEmptyState() {},
       liveState: "off", liveReconnects: 0, liveSettleTimer: null, livePort: null, liveMode: false,
       liveRefreshTimer: null, STORE_URL: "https://store.example/x",
     }, ["function liveOpen() {", "function setLive(state, text) {",
@@ -758,5 +758,26 @@ describe("saveGraph", () => {
     ok.ctx.saveGraph();
     await ok.settle();
     assert.equal(ok.ctx.saveFailed, false);
+  });
+});
+
+describe("updateEmptyState", () => {
+  function empty(liveState, nodes = 0) {
+    const g = new Graph();
+    for (let i = 0; i < nodes; i++) g.addNode("n" + i);
+    const graphEmpty = { textContent: "", hidden: null, classList: { toggle(_c, on) { graphEmpty.hidden = on; } } };
+    const ctx = sandbox({ graph: g, graphEmpty, liveState },
+      ["function liveOpen() {", "function updateEmptyState() {"]);
+    ctx.updateEmptyState();
+    return graphEmpty;
+  }
+
+  it("says what to do in the graph area until there is something to draw", () => {
+    // First run used to be 85% empty canvas, with the only instructions in
+    // 11px sidebar text.
+    assert.equal(empty("off").textContent, "Connect to the extension, or drop a .gexf here.");
+    assert.match(empty("connected").textContent, /^Listening\. .*collection is not paused/);
+    assert.equal(empty("connected").hidden, false);
+    assert.equal(empty("connected", 1).hidden, true);
   });
 });
