@@ -11,6 +11,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # npm audit cannot see the vendored libraries; these sums are their SRI digests
+      - run: shasum -a 384 -c --strict SHA384SUMS
+        working-directory: viewer/vendor
       - uses: actions/setup-node@v4
         with:
           node-version: 22
