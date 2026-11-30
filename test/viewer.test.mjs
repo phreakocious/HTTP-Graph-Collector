@@ -302,17 +302,20 @@ function hostsGraph(hosts = ["h1", "h2"], globals = {}, signatures = []) {
     }
   }
   const ctx = sandbox(
-    { graph: g, renderer: null, expandedHosts: new Set(), bundlePositions: {}, bundledResources: new Set(), bundleEnabled: true, originalSizes: {}, parseDomain: (h) => h + ".", ...globals },
+    { graph: g, renderer: null, sigmaDetached: false, expandedHosts: new Set(), bundlePositions: {}, bundledResources: new Set(), bundleEnabled: true, originalSizes: {}, parseDomain: (h) => h + ".", ...globals },
     ["function accumulateEdge(g, srcId, dstId, attrs, undirected) {", "function hostOfResource(resourceId) {",
-      "function shouldExtract(resourceId, hostId) {", "function rebuildBundles() {", ...signatures]
+      "function shouldExtract(resourceId, hostId) {", "function withSigmaDetached(fn) {", "function rebuildBundles() {",
+      "function regroupBundles() {", ...signatures]
   );
   return { g, ctx };
 }
 
 describe("rebuildBundles", () => {
-  it("detaches sigma while it drops the old bundles, and reattaches even on a throw", () => {
+  it("detaches sigma while it drops and re-forms the bundles, and reattaches even on a throw", () => {
     // sigma 3.0.2 re-indexes the whole graph for every dropped edge or node:
     // with it listening, this drop took 1.7 s per live flush at 2751 nodes.
+    // Each projected edge it re-forms was a sigma refresh too: ~60000 per
+    // flush at 30751 nodes.
     const log = [];
     const renderer = {
       unbindGraphHandlers: () => log.push("unbind"), bindGraphHandlers: () => log.push("bind"),
@@ -320,10 +323,15 @@ describe("rebuildBundles", () => {
     };
     const { g, ctx } = hostsGraph(["h1"], { renderer });
     g.on("nodeDropped", (e) => log.push("dropped " + e.key));
+    g.on("nodeAdded", (e) => log.push("added " + e.key));
     ctx.rebuildBundles(); // forms bundle:h1
     log.length = 0;
     ctx.rebuildBundles(); // drops it, then forms it again
-    assert.deepEqual(log, ["unbind", "removeEdge", "removeNode bundle:h1", "dropped bundle:h1", "bind"]);
+    assert.deepEqual(log, ["unbind", "removeEdge", "removeNode bundle:h1", "dropped bundle:h1", "added bundle:h1", "bind"]);
+
+    log.length = 0;
+    ctx.withSigmaDetached(() => ctx.rebuildBundles()); // nested: one unbind, one bind
+    assert.deepEqual(log.filter((l) => l === "unbind" || l === "bind"), ["unbind", "bind"]);
 
     renderer.removeNode = () => { throw new Error("boom"); };
     log.length = 0;
@@ -458,9 +466,9 @@ describe("scheduleLiveRefresh", () => {
     const ctx = sandbox({
       liveRefreshTimer: null, graphGrew, renderer: null, fa2Idle: true, fa2Running: false,
       rebuildBundles: () => { calls.push("rebuildBundles"); return false; }, // no membership change
-      restartFA2IfRunning: () => calls.push("restartFA2IfRunning"),
-      updateStats() {}, showGraphControls() {}, scheduleSave() {}, setTimeout: (fn) => { fire = fn; return 1; },
-    }, ["function scheduleLiveRefresh() {"]);
+      restartFA2IfRunning: () => calls.push("restartFA2IfRunning"), pendingRecords: [], withSigmaDetached: (fn) => fn(), lastFlushMs: 0,
+      updateStats() {}, showGraphControls() {}, scheduleSave() {}, setTimeout: (fn) => { fire = fn; return 1; }, clearTimeout() {},
+    }, ["function scheduleLiveRefresh() {", "function flushLive() {"]);
     ctx.scheduleLiveRefresh();
     fire();
     return calls;
@@ -487,8 +495,8 @@ describe("scheduleLiveRefresh", () => {
     const { g, ctx } = hostsGraph(["h1", "h2", "h3"], {
       liveRefreshTimer: null, graphGrew: false, renderer: null, fa2Idle: false, fa2Running: true,
       restartFA2IfRunning: () => calls.push("restartFA2IfRunning"), updateStats() {}, showGraphControls() {}, scheduleSave() {},
-      setTimeout: (fn) => { fire = fn; return 1; },
-    }, ["function scheduleLiveRefresh() {"]);
+      setTimeout: (fn) => { fire = fn; return 1; }, clearTimeout() {}, pendingRecords: [], lastFlushMs: 0,
+    }, ["function scheduleLiveRefresh() {", "function flushLive() {"]);
     g.addEdge("h1/a", "h2/a");
     ctx.rebuildBundles();
     assert.ok(g.hasNode("bundle:h1"));
@@ -502,6 +510,55 @@ describe("scheduleLiveRefresh", () => {
     g.setEdgeAttribute(g.edge("h1/a", "h3/a"), "weight", 2);
     ctx.scheduleLiveRefresh(); fire();
     assert.deepEqual(calls, ["restartFA2IfRunning"]);
+  });
+
+  it("adds queued records only in the flush, with sigma detached, then refreshes once", () => {
+    // With sigma listening, each record cost a whole-graph process() on the
+    // next frame: 18 x 72 ms in 3 s at 30751 nodes.
+    const log = [];
+    let fire;
+    const renderer = {
+      unbindGraphHandlers: () => log.push("unbind"), bindGraphHandlers: () => log.push("bind"),
+      removeEdge() {}, removeNode() {}, refresh: () => log.push("refresh"),
+    };
+    const { g, ctx } = hostsGraph(["h1"], {
+      renderer, liveRefreshTimer: null, graphGrew: false, fa2Idle: true, fa2Running: false, pendingRecords: [], lastFlushMs: 0,
+      liveBuilder: { processRecord: (r) => { log.push("record " + r.url); g.mergeNode(r.url.slice(8), { node_type: "resource" }); } },
+      isNodeHidden: () => false, URL, restartFA2IfRunning: () => log.push("restart layout"), updateStats() {}, showGraphControls() {}, scheduleSave() {},
+      setupSearch() {}, setupTypeFilters() {}, setupContentFilters() {}, setupDomainFilters() {},
+      setTimeout: (fn) => { fire = fn; return 1; }, clearTimeout() {}, console: { warn() {} },
+    }, ["function scheduleLiveRefresh() {", "function flushLive() {"]);
+    ctx.pendingRecords.push({ url: "https://h1/d" }, { url: "https://h1/e" });
+    ctx.scheduleLiveRefresh();
+    assert.deepEqual(log, [], "nothing reaches the graph before the flush");
+    fire();
+    assert.deepEqual(log, ["unbind", "record https://h1/d", "record https://h1/e", "bind", "refresh", "restart layout"]);
+    assert.equal(ctx.pendingRecords.length, 0);
+
+    // A record that throws costs itself: the rest apply, and sigma is
+    // reattached and refreshed after the detached changes.
+    log.length = 0;
+    const good = ctx.liveBuilder.processRecord;
+    ctx.liveBuilder.processRecord = (r) => { if (!r) throw new TypeError("null record"); good(r); };
+    ctx.pendingRecords.push(null, { url: "https://h1/f" });
+    ctx.scheduleLiveRefresh(); fire();
+    assert.deepEqual(log, ["unbind", "record https://h1/f", "bind", "refresh", "restart layout"]);
+  });
+
+  it("waits 4x the last flush's cost before the next, and never under 100 ms", () => {
+    // A flush costs time in proportion to the whole graph: on a 100 ms timer
+    // a 200 ms flush ran back to back and kept the page busy 66% of the time.
+    const delays = [];
+    let fire, clock = 0;
+    const ctx = sandbox({
+      liveRefreshTimer: null, graphGrew: false, renderer: null, fa2Idle: false, fa2Running: false, pendingRecords: [], lastFlushMs: 0,
+      rebuildBundles: () => false, withSigmaDetached: (fn) => fn(), restartFA2IfRunning() {}, updateStats() {}, showGraphControls() {},
+      scheduleSave() {}, Date: { now: () => (clock += 250) }, // each flush reads the clock twice: 250 ms
+      setTimeout: (fn, ms) => { fire = fn; delays.push(ms); return 1; }, clearTimeout() {},
+    }, ["function scheduleLiveRefresh() {", "function flushLive() {"]);
+    ctx.scheduleLiveRefresh(); fire();
+    ctx.scheduleLiveRefresh();
+    assert.deepEqual(delays, [100, 1000]);
   });
 });
 
@@ -631,6 +688,7 @@ describe("live connection", () => {
     const timers = new Map();
     let nextTimer = 1;
     const ports = [];
+    const flushed = [];
     const btnLive = { textContent: "", classList: { on: false, toggle(_c, on) { this.on = on; } } };
     const liveStatus = { textContent: "", className: "", children: [], appendChild(c) { this.children.push(c); } };
     const ctx = sandbox({
@@ -649,12 +707,13 @@ describe("live connection", () => {
       buildInvestigationIndexes() {}, stopFA2() {}, killFA2Worker() {}, startKeepAlive() {}, stopKeepAlive() {},
       initRenderer() {}, scheduleLiveRefresh() {}, updateEmptyState() {}, dropClearedGraph() {},
       liveState: "off", liveReconnects: 0, liveSettleTimer: null, livePort: null, liveMode: false,
-      liveRefreshTimer: null, STORE_URL: "https://store.example/x",
+      liveRefreshTimer: null, STORE_URL: "https://store.example/x", pendingRecords: [], lastFlushMs: 0,
+      flushLive() { flushed.push(ctx.pendingRecords.length); ctx.liveRefreshTimer = null; },
     }, ["function liveOpen() {", "function setLive(state, text) {",
       "function connectLive(extId, retry) {", "function disconnectLive() {"]);
     // Let time pass: run the timers queued so far; ones they queue wait.
     const tick = () => { const due = [...timers.values()]; timers.clear(); due.forEach((f) => f()); };
-    return { ctx, ports, btnLive, liveStatus, tick };
+    return { ctx, ports, btnLive, liveStatus, tick, flushed };
   }
   const ID = "abcdefghijklmnopabcdefghijklmnop";
 
@@ -671,6 +730,30 @@ describe("live connection", () => {
     assert.equal(t.liveStatus.textContent, "Disconnected");
     assert.equal(t.btnLive.textContent, "Connect");
     assert.equal(t.btnLive.classList.on, false);
+  });
+
+  it("queues a record for the flush, and a disconnect flushes what is queued", () => {
+    // Load GEXF and Clear disconnect first: records already received belong
+    // in the graph they leave behind, which an Undo brings back.
+    const t = live();
+    t.ctx.connectLive(ID);
+    t.ports[0].msg.forEach((f) => f({ url: "https://h1/a" }));
+    assert.equal(t.ctx.pendingRecords.length, 1);
+    assert.equal(t.ctx.graph.order, 0, "the port handler itself adds nothing");
+    t.ctx.liveRefreshTimer = 9; // what scheduleLiveRefresh leaves
+    t.ctx.disconnectLive();
+    assert.deepEqual(t.flushed, [1]);
+    t.ctx.disconnectLive();
+    assert.deepEqual(t.flushed, [1], "nothing queued: no flush");
+  });
+
+  it("forgets the last flush's cost on a disconnect", () => {
+    // After Clear or Load following a big live session, the next connect's
+    // first records would otherwise wait 4x the old graph's flush cost.
+    const t = live();
+    t.ctx.lastFlushMs = 900;
+    t.ctx.disconnectLive();
+    assert.equal(t.ctx.lastFlushMs, 0);
   });
 
   it("does not retry an extension that never answered, and says why in words", () => {
@@ -776,7 +859,7 @@ describe("saveGraph", () => {
     const seen = { updates: 0 };
     const tx = { objectStore: () => ({ put() { setTimeout(() => tx[outcome](), 0); } }) };
     const ctx = sandbox({
-      graph: { order: 1, export: () => ({}) }, originalSizes: {}, saveFailed: false,
+      graph: { order: 1, export: () => ({}) }, originalSizes: {}, saveFailed: false, liveRefreshTimer: null,
       DB_STORE: "graph", DB_KEY: "current", console: { warn() {} }, setTimeout,
       updateStats: () => seen.updates++, openDB: () => Promise.resolve({ transaction: () => tx }),
     }, ["function saveGraph() {"]);
@@ -796,6 +879,18 @@ describe("saveGraph", () => {
     ok.ctx.saveGraph();
     await ok.settle();
     assert.equal(ok.ctx.saveFailed, false);
+  });
+
+  it("flushes queued live records before it exports", async () => {
+    // A save on tab hide or unload would otherwise drop up to a flush's worth.
+    const order = [];
+    const s = save("oncomplete");
+    s.ctx.graph = { order: 1, export: () => { order.push("export"); return {}; } };
+    s.ctx.liveRefreshTimer = 9;
+    s.ctx.flushLive = () => { order.push("flush"); s.ctx.liveRefreshTimer = null; };
+    s.ctx.saveGraph();
+    await s.settle();
+    assert.deepEqual(order, ["flush", "export"]);
   });
 });
 

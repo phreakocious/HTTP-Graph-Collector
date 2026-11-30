@@ -560,6 +560,7 @@
   let liveBuilder = null;
   let livePort = null;
   let liveRefreshTimer = null;
+  let pendingRecords = []; // live records not yet in the graph: flushLive adds them
   let liveMode = false;
   let graphGrew = false;
   let saveTimer = null;
@@ -593,10 +594,30 @@
 
   var bundlePositions = {}; // bundleId → {x, y}
 
+  // shortcut: sigma 3.0.2 answers each graph event with a refresh(): a
+  // re-process of the whole graph on the next frame, and for a dropped node
+  // or edge a synchronous full re-index. A bulk change runs with its graph
+  // handlers off, and the caller's refresh() re-indexes once. Re-check on a
+  // sigma upgrade.
+  var sigmaDetached = false;
+  function withSigmaDetached(fn) {
+    var r = renderer;
+    if (sigmaDetached || !r || typeof r.unbindGraphHandlers !== "function" ||
+        typeof r.removeNode !== "function") return fn();
+    r.unbindGraphHandlers();
+    sigmaDetached = true;
+    try { return fn(); } finally { sigmaDetached = false; r.bindGraphHandlers(); }
+  }
+
   // Returns whether the set of collapsed resources changed, i.e. whether the
   // visible node set differs from before. The layout graph is a snapshot of
-  // that set, so a running layout must be rebuilt when this is true.
+  // that set, so a running layout must be rebuilt when this is true. Every
+  // caller refresh()es after it.
   function rebuildBundles() {
+    return withSigmaDetached(regroupBundles);
+  }
+
+  function regroupBundles() {
     var before = new Set(bundledResources);
     function membershipChanged() {
       return before.size !== bundledResources.size ||
@@ -610,25 +631,15 @@
         toRemove.push(key);
       }
     });
-    // shortcut: sigma 3.0.2 re-indexes the whole graph for every dropped edge
-    // or node (refresh() with no partialGraph), so this drop took seconds per
-    // live flush past a few thousand nodes. Detach it, do the per-key cleanup
-    // its handlers would (a stale hovered key throws when drawn), and let the
-    // caller's refresh() re-index once. Re-check on a sigma upgrade.
-    var detach = !!renderer && typeof renderer.unbindGraphHandlers === "function" &&
-      typeof renderer.removeNode === "function";
-    if (detach) renderer.unbindGraphHandlers();
-    try {
-      toRemove.forEach(function (k) {
-        if (detach) {
-          graph.forEachEdge(k, function (e) { renderer.removeEdge(e); });
-          renderer.removeNode(k);
-        }
-        graph.dropNode(k);
-      });
-    } finally {
-      if (detach) renderer.bindGraphHandlers();
-    }
+    toRemove.forEach(function (k) {
+      // The per-key cleanup sigma's drop handlers would do: a stale hovered
+      // key throws when drawn.
+      if (sigmaDetached) {
+        graph.forEachEdge(k, function (e) { renderer.removeEdge(e); });
+        renderer.removeNode(k);
+      }
+      graph.dropNode(k);
+    });
     bundledResources.clear();
 
     if (!bundleEnabled) return membershipChanged();
@@ -726,6 +737,7 @@
   // viewer keeps the graph.
   var saveFailed = false;
   function saveGraph() {
+    if (liveRefreshTimer) flushLive(); // a save on tab hide or unload keeps the queued records
     if (!graph || graph.order === 0) return;
     openDB().then(function (db) {
       return new Promise(function (resolve, reject) {
@@ -973,6 +985,7 @@
   });
 
   btnExport.addEventListener("click", function () {
+    if (liveRefreshTimer) flushLive(); // the file holds every record received
     if (!graph) return;
     // Export without synthetic bundle nodes
     var exportGraph = graph.copy();
@@ -3186,16 +3199,7 @@
 
     livePort.onMessage.addListener(function (msg) {
       markConnected();
-      var before = graph.order;
-      liveBuilder.processRecord(msg);
-      if (graph.order > before && msg.url) {
-        try {
-          var p = new URL(msg.url);
-          var rid = p.hostname + p.pathname;
-          if (graph.hasNode(rid) && !isNodeHidden(rid, graph.getNodeAttributes(rid)))
-            graphGrew = true;
-        } catch (_e) { /* unparseable url: just don't count it as growth */ }
-      }
+      pendingRecords.push(msg);
       scheduleLiveRefresh();
     });
 
@@ -3254,39 +3258,69 @@
       livePort.disconnect();
       livePort = null;
     }
-    if (liveRefreshTimer) {
-      clearTimeout(liveRefreshTimer);
-      liveRefreshTimer = null;
-    }
+    // Records already received belong in the graph, and in an undone Clear.
+    if (liveRefreshTimer) flushLive();
+    lastFlushMs = 0; // the next graph may be small: its first records show at once
   }
 
+  // A flush costs time in proportion to the whole graph (200 ms at 30751
+  // nodes). Waiting 4x the last one before the next leaves the page free at
+  // least 80% of the time while records stream in.
+  var lastFlushMs = 0;
   function scheduleLiveRefresh() {
     if (liveRefreshTimer) return;
-    liveRefreshTimer = setTimeout(function () {
-      liveRefreshTimer = null;
+    liveRefreshTimer = setTimeout(flushLive, Math.max(100, 4 * lastFlushMs));
+  }
+
+  // Records enter the graph here, with sigma detached, and not as they
+  // arrive: with sigma listening, each one cost a whole-graph process() on
+  // the next frame (18 x 72 ms in 3 s at 30751 nodes).
+  function flushLive() {
+    var started = Date.now();
+    clearTimeout(liveRefreshTimer);
+    liveRefreshTimer = null;
+    var recs = pendingRecords;
+    pendingRecords = [];
+    var bundlesChanged = withSigmaDetached(function () {
+      recs.forEach(function (msg) {
+        var before = graph.order;
+        // One bad record costs itself, as it did in its own port listener: a
+        // throw here would also skip the refresh the detached changes need.
+        try { liveBuilder.processRecord(msg); }
+        catch (e) { console.warn("Skipped a live record:", e); return; }
+        if (graph.order > before && msg.url) {
+          try {
+            var p = new URL(msg.url);
+            var rid = p.hostname + p.pathname;
+            if (graph.hasNode(rid) && !isNodeHidden(rid, graph.getNodeAttributes(rid)))
+              graphGrew = true;
+          } catch (_e) { /* unparseable url: just don't count it as growth */ }
+        }
+      });
       // Every record adds or bumps an edge, and the projection follows edges,
       // not node count: a redirect between two already-collapsed resources
       // adds no node but must still surface as a bundle-to-bundle edge.
       // ponytail: full rebuild per flush; make it incremental if big live graphs stutter
-      var bundlesChanged = rebuildBundles();
-      showGraphControls();
-      updateStats();
-      if (renderer) {
-        setupSearch();
-        setupTypeFilters();
-        setupContentFilters();
-        setupDomainFilters();
-        renderer.refresh();
-      }
-      // Wake or restart FA2 when the visible node set changed: new nodes, or
-      // a bundle that formed or dissolved. The layout graph is a snapshot of
-      // that set, and positions for a dropped bundle would throw.
-      if ((graphGrew || bundlesChanged) && (fa2Idle || fa2Running)) {
-        restartFA2IfRunning();
-      }
-      graphGrew = false;
-      scheduleSave();
-    }, 100);
+      return rebuildBundles();
+    });
+    showGraphControls();
+    updateStats();
+    if (renderer) {
+      setupSearch();
+      setupTypeFilters();
+      setupContentFilters();
+      setupDomainFilters();
+      renderer.refresh();
+    }
+    // Wake or restart FA2 when the visible node set changed: new nodes, or
+    // a bundle that formed or dissolved. The layout graph is a snapshot of
+    // that set, and positions for a dropped bundle would throw.
+    if ((graphGrew || bundlesChanged) && (fa2Idle || fa2Running)) {
+      restartFA2IfRunning();
+    }
+    graphGrew = false;
+    scheduleSave();
+    lastFlushMs = Date.now() - started;
   }
 
   btnLive.addEventListener("click", function () {
