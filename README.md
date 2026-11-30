@@ -44,7 +44,7 @@ The extension reads HTTP request metadata as you browse — URLs, status codes, 
 
 The only thing the extension stores is your settings — port, scrub toggle, pause state, and the two domain lists — in Chrome's local extension storage. Your traffic is never written there. The viewer holds the current graph and your extension ID in the browser's own storage, on your device: Clear erases the graph, and uninstalling the extension deletes its settings.
 
-Opening the viewer at `nullphase.net/hg` pulls the page and the app itself, and nothing else. No fonts, no libraries, no analytics, no trackers from anywhere — every file the page needs is served beside it. No graph data is part of that request, and none is ever uploaded. If you would rather not make the request at all, the viewer runs from localhost straight out of the repository.
+Opening the viewer at `nullphase.net/hg` pulls the page and the app itself, and nothing else. No fonts, no libraries, no analytics, no trackers from anywhere — every file the page needs is served beside it. No graph data is part of that request, and none is ever uploaded. If you would rather not make the request at all, run the viewer from localhost straight out of the repository, with the extension loaded unpacked from its `dist/` folder: the Web Store build answers only `nullphase.net`, so no other local page can tap the live stream.
 
 ### Graph Structure
 
