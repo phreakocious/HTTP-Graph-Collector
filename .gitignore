@@ -15,3 +15,5 @@ gephi-plugins
 __pycache__/
 REVIEW-*.md
 NEXT_SESSION.md
+# a link into the private notes store, where the UI reviews' chart and visits live
+/.unslop-anything
