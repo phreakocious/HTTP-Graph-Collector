@@ -784,8 +784,23 @@
   const btnLive = document.getElementById("btn-live");
   const autoConnectCb = document.getElementById("auto-connect");
   const liveStatus = document.getElementById("live-status");
-  liveStatus.textContent = "Disconnected";
-  liveStatus.className = "disconnected";
+
+  // The one writer of the live status line and the Connect button, so the two
+  // cannot disagree. While connecting, retrying or connected, the button
+  // reads Disconnect and cancels.
+  var liveState = "off"; // off | error | connecting | retrying | connected
+  function liveOpen() {
+    return liveState === "connecting" || liveState === "retrying" || liveState === "connected";
+  }
+  function setLive(state, text) {
+    liveState = state;
+    liveStatus.textContent = text;
+    liveStatus.className = state === "connected" ? "connected"
+      : state === "error" || state === "retrying" ? "error" : "disconnected";
+    btnLive.textContent = liveOpen() ? "Disconnect" : "Connect";
+    btnLive.classList.toggle("active", liveOpen());
+  }
+  setLive("off", "Disconnected");
 
   // ── Draggable info panel ──────────────────────────────────────────
   (function () {
@@ -932,19 +947,23 @@
     originalSizes = {};
     clearSavedGraph();
     graphStats.textContent = "";
-    btnExport.classList.add("hidden");
-    btnClear.classList.add("hidden");
-    layoutSection.classList.add("hidden");
-    document.getElementById("size-section").classList.add("hidden");
-    searchSection.classList.add("hidden");
-    focusSection.classList.add("hidden");
-    filterSection.classList.add("hidden");
+    showGraphControls();
     document.getElementById("investigation-section").classList.add("hidden");
     infoPanel.classList.add("hidden");
     resetGraphState();
     buildInvestigationIndexes();
     updateHiddenCount();
   });
+
+  // The graph's own controls show only once it has nodes: a connect that has
+  // received nothing, or failed, leaves no empty Layout, Filter or Save GEXF.
+  function showGraphControls() {
+    var has = !!graph && graph.order > 0;
+    [btnExport, btnClear, layoutSection, document.getElementById("size-section"),
+      searchSection, focusSection, filterSection].forEach(function (el) {
+      el.classList.toggle("hidden", !has);
+    });
+  }
 
   // Per-graph UI state. Shared by initRenderer and the Clear button so the two
   // can't drift apart -- Clear used to miss the investigation state entirely.
@@ -1019,14 +1038,7 @@
         enableEdgeEvents: true,
       });
 
-      btnExport.classList.remove("hidden");
-      btnClear.classList.remove("hidden");
-      layoutSection.classList.remove("hidden");
-      document.getElementById("size-section").classList.remove("hidden");
-      searchSection.classList.remove("hidden");
-      focusSection.classList.remove("hidden");
-      filterSection.classList.remove("hidden");
-
+      showGraphControls();
       updateStats();
 
       setupSearch();
@@ -3003,22 +3015,35 @@
   })();
 
   var liveReconnects = 0;
+  var liveSettleTimer = null;
+  var STORE_URL = "https://chromewebstore.google.com/detail/http-graph-collector/lkkdeokncfjlinldgikoabgknklnnkoe";
 
-  function connectLive(extId) {
+  function connectLive(extId, retry) {
     if (!extId) {
-      liveStatus.textContent = "Enter extension ID";
-      liveStatus.className = "error";
+      setLive("error", "Enter extension ID");
       return;
     }
     if (typeof chrome === "undefined" || !chrome.runtime || !chrome.runtime.connect) {
-      liveStatus.textContent = "chrome.runtime unavailable — serve via localhost";
-      liveStatus.className = "error";
+      // Chrome exposes chrome.runtime only to pages an installed extension lists.
+      var local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+      if (local) {
+        setLive("error", "No extension answers this page. On localhost, load the extension unpacked from dist/: the Web Store build answers only nullphase.net.");
+      } else {
+        setLive("error", "The HTTP Graph Collector extension is not installed in this browser (Chrome only). ");
+        var a = document.createElement("a");
+        a.href = STORE_URL;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = "Get it from the Chrome Web Store";
+        liveStatus.appendChild(a);
+      }
       return;
     }
 
     localStorage.setItem("httpgraph-ext-id", extId);
 
     disconnectLive();
+    if (!retry) liveReconnects = 0;
     stopFA2();
     killFA2Worker();
 
@@ -3033,18 +3058,30 @@
     buildInvestigationIndexes();
     liveBuilder = new LiveGraphBuilder(graph);
     liveMode = true;
+    if (retry) setLive("retrying", "Reconnecting (" + liveReconnects + "/5)…");
+    else setLive("connecting", "Connecting…");
 
     try {
       livePort = chrome.runtime.connect(extId, { name: "httpgraph-viewer" });
     } catch (e) {
-      liveStatus.textContent = "Failed: " + e.message;
-      liveStatus.className = "error";
       liveMode = false;
+      setLive("error", "Could not connect: " + e.message);
       return;
     }
 
+    // The extension sends nothing until the browser makes a request, and
+    // Chrome closes a port to a missing extension at once: a record, or a
+    // second with the port still open, means connected.
+    var port = livePort;
+    function markConnected() {
+      if (livePort !== port || liveState === "connected") return;
+      liveReconnects = 0;
+      setLive("connected", "Connected");
+    }
+    liveSettleTimer = setTimeout(markConnected, 1000);
+
     livePort.onMessage.addListener(function (msg) {
-      liveReconnects = 0; // healthy — reset retry counter
+      markConnected();
       var before = graph.order;
       liveBuilder.processRecord(msg);
       if (graph.order > before && msg.url) {
@@ -3059,28 +3096,28 @@
     });
 
     livePort.onDisconnect.addListener(function () {
-      var err = chrome.runtime && chrome.runtime.lastError;
       livePort = null;
       stopKeepAlive();
-      if (liveMode && liveReconnects < 5) {
-        liveReconnects++;
-        liveStatus.textContent = "Reconnecting (" + liveReconnects + "/5)...";
-        liveStatus.className = "error";
-        setTimeout(function () { if (liveMode && !livePort) connectLive(extId); }, 2000);
+      clearTimeout(liveSettleTimer);
+      // A first attempt that never connected found no extension at this ID,
+      // and retrying cannot help. A drop after connecting is often the service
+      // worker restarting or the extension updating, so that retries.
+      if (liveState === "connecting") {
+        liveMode = false;
+        setLive("error", "No extension answered at this ID. Check the ID in the popup, or install HTTP Graph Collector.");
         return;
       }
-      liveStatus.textContent = err ? "Disconnected: " + err.message : "Disconnected";
-      liveStatus.className = "disconnected";
-      btnLive.textContent = "Connect";
-      btnLive.classList.remove("active");
+      if (liveReconnects < 5) {
+        liveReconnects++;
+        setLive("retrying", "Reconnecting (" + liveReconnects + "/5)…");
+        setTimeout(function () { if (liveMode && !livePort) connectLive(extId, true); }, 2000);
+        return;
+      }
       liveMode = false;
+      setLive("error", "The extension stopped answering. Press Connect to try again.");
     });
 
     startKeepAlive();
-    liveStatus.textContent = "Connected";
-    liveStatus.className = "connected";
-    btnLive.textContent = "Disconnect";
-    btnLive.classList.add("active");
 
     // Only create renderer if one doesn't exist (graph already loaded)
     if (!renderer) {
@@ -3107,6 +3144,8 @@
   function disconnectLive() {
     liveMode = false; // set before disconnect to prevent auto-reconnect
     stopKeepAlive();
+    clearTimeout(liveSettleTimer);
+    setLive("off", "Disconnected");
     if (livePort) {
       livePort.disconnect();
       livePort = null;
@@ -3126,6 +3165,7 @@
       // adds no node but must still surface as a bundle-to-bundle edge.
       // ponytail: full rebuild per flush; make it incremental if big live graphs stutter
       var bundlesChanged = rebuildBundles();
+      showGraphControls();
       updateStats();
       if (renderer) {
         setupSearch();
@@ -3146,15 +3186,8 @@
   }
 
   btnLive.addEventListener("click", function () {
-    if (livePort) {
-      disconnectLive();
-      liveStatus.textContent = "Disconnected";
-      liveStatus.className = "disconnected";
-      btnLive.textContent = "Connect";
-      btnLive.classList.remove("active");
-    } else {
-      connectLive(extIdInput.value.trim());
-    }
+    if (liveOpen()) disconnectLive();
+    else connectLive(extIdInput.value.trim());
   });
 
   // ── Auto-restore saved graph ──────────────────────────────────────

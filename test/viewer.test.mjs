@@ -421,7 +421,7 @@ describe("scheduleLiveRefresh", () => {
       liveRefreshTimer: null, graphGrew, renderer: null, fa2Idle: true, fa2Running: false,
       rebuildBundles: () => { calls.push("rebuildBundles"); return false; }, // no membership change
       restartFA2IfRunning: () => calls.push("restartFA2IfRunning"),
-      updateStats() {}, scheduleSave() {}, setTimeout: (fn) => { fire = fn; return 1; },
+      updateStats() {}, showGraphControls() {}, scheduleSave() {}, setTimeout: (fn) => { fire = fn; return 1; },
     }, ["function scheduleLiveRefresh() {"]);
     ctx.scheduleLiveRefresh();
     fire();
@@ -448,7 +448,7 @@ describe("scheduleLiveRefresh", () => {
     let fire;
     const { g, ctx } = hostsGraph(["h1", "h2", "h3"], {
       liveRefreshTimer: null, graphGrew: false, renderer: null, fa2Idle: false, fa2Running: true,
-      restartFA2IfRunning: () => calls.push("restartFA2IfRunning"), updateStats() {}, scheduleSave() {},
+      restartFA2IfRunning: () => calls.push("restartFA2IfRunning"), updateStats() {}, showGraphControls() {}, scheduleSave() {},
       setTimeout: (fn) => { fire = fn; return 1; },
     }, ["function scheduleLiveRefresh() {"]);
     g.addEdge("h1/a", "h2/a");
@@ -582,5 +582,91 @@ describe("toRGBA", () => {
 
   it("falls back to the violet token for a color it cannot parse", () => {
     assert.equal(ctx("#000000").toRGBA("#888", 1), "rgb(255,255,255)");
+  });
+});
+
+describe("live connection", () => {
+  // connectLive and disconnectLive with a stub chrome.runtime and timers run
+  // by hand. Like Chrome, a port fires no onDisconnect on the side that
+  // called disconnect().
+  function live({ runtime = true, hostname = "nullphase.net" } = {}) {
+    const timers = new Map();
+    let nextTimer = 1;
+    const ports = [];
+    const btnLive = { textContent: "", classList: { on: false, toggle(_c, on) { this.on = on; } } };
+    const liveStatus = { textContent: "", className: "", children: [], appendChild(c) { this.children.push(c); } };
+    const ctx = sandbox({
+      liveStatus, btnLive, location: { hostname },
+      document: { createElement: () => ({}) },
+      localStorage: { setItem() {} },
+      setTimeout: (fn) => { timers.set(nextTimer, fn); return nextTimer++; },
+      clearTimeout: (id) => timers.delete(id),
+      chrome: runtime ? { runtime: { connect() {
+        const p = { msg: [], disc: [], onMessage: { addListener: (f) => p.msg.push(f) },
+          onDisconnect: { addListener: (f) => p.disc.push(f) }, disconnect() {}, close() { p.disc.forEach((f) => f()); } };
+        ports.push(p);
+        return p;
+      } } } : {},
+      graph: new Graph(), renderer: {}, LiveGraphBuilder: function () {},
+      buildInvestigationIndexes() {}, stopFA2() {}, killFA2Worker() {}, startKeepAlive() {}, stopKeepAlive() {},
+      initRenderer() {}, scheduleLiveRefresh() {},
+      liveState: "off", liveReconnects: 0, liveSettleTimer: null, livePort: null, liveMode: false,
+      liveRefreshTimer: null, STORE_URL: "https://store.example/x",
+    }, ["function liveOpen() {", "function setLive(state, text) {",
+      "function connectLive(extId, retry) {", "function disconnectLive() {"]);
+    // Let time pass: run the timers queued so far; ones they queue wait.
+    const tick = () => { const due = [...timers.values()]; timers.clear(); due.forEach((f) => f()); };
+    return { ctx, ports, btnLive, liveStatus, tick };
+  }
+  const ID = "abcdefghijklmnopabcdefghijklmnop";
+
+  it("says Connected only once the port has stayed open, and Disconnect resets both", () => {
+    const t = live();
+    t.ctx.connectLive(ID);
+    assert.equal(t.liveStatus.textContent, "Connecting…");
+    assert.equal(t.btnLive.textContent, "Disconnect");
+    t.tick();
+    assert.equal(t.liveStatus.textContent, "Connected");
+    // Load GEXF and Clear call disconnectLive. It used to close the port and
+    // leave a green "Connected" beside a Disconnect button that connected.
+    t.ctx.disconnectLive();
+    assert.equal(t.liveStatus.textContent, "Disconnected");
+    assert.equal(t.btnLive.textContent, "Connect");
+    assert.equal(t.btnLive.classList.on, false);
+  });
+
+  it("does not retry an extension that never answered, and says why in words", () => {
+    const t = live();
+    t.ctx.connectLive(ID);
+    t.ports[0].close();
+    t.tick();
+    assert.equal(t.ports.length, 1);
+    assert.equal(t.liveStatus.className, "error");
+    assert.match(t.liveStatus.textContent, /^No extension answered at this ID/);
+    assert.equal(t.btnLive.textContent, "Connect");
+  });
+
+  it("retries a port that drops after connecting five times, then gives up in words", () => {
+    const t = live();
+    t.ctx.connectLive(ID);
+    t.tick();
+    t.ports[0].close();
+    assert.equal(t.liveStatus.textContent, "Reconnecting (1/5)…");
+    // Each retry finds nothing: Chrome closes the port before a second passes.
+    for (let i = 0; i < 5; i++) { t.tick(); t.ports[t.ports.length - 1].close(); }
+    t.tick();
+    assert.equal(t.ports.length, 6);
+    assert.equal(t.liveStatus.textContent, "The extension stopped answering. Press Connect to try again.");
+    assert.equal(t.btnLive.textContent, "Connect");
+  });
+
+  it("without chrome.runtime, says the extension is missing and links the store", () => {
+    const t = live({ runtime: false });
+    t.ctx.connectLive(ID);
+    assert.match(t.liveStatus.textContent, /not installed in this browser/);
+    assert.equal(t.liveStatus.children[0].href, "https://store.example/x");
+    const l = live({ runtime: false, hostname: "localhost" });
+    l.ctx.connectLive(ID);
+    assert.match(l.liveStatus.textContent, /load the extension unpacked from dist\//);
   });
 });
