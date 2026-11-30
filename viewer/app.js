@@ -2991,17 +2991,25 @@
   }
 
   function updateStats() {
-    if (!graph) { graphStats.textContent = ""; return; }
-    var total = graph.order;
-    var visible = 0;
+    if (!graph || graph.order === 0) { graphStats.textContent = ""; return; }
+    // Count what was captured. Bundle nodes and the edges drawn to them are
+    // drawing aids, and a resource collapsed into a bundle is shown, not
+    // filtered: counting either made a fresh load read "40 / 353 nodes".
+    var total = 0, filtered = 0, bundles = 0;
+    var drawn = new Set();
     graph.forEachNode(function (key, attrs) {
-      if (!isNodeHidden(key, attrs)) visible++;
+      if (attrs.node_type === "bundle") {
+        bundles++;
+        graph.forEachEdge(key, function (edge) { drawn.add(edge); });
+        return;
+      }
+      total++;
+      if (!bundledResources.has(key) && isNodeHidden(key, attrs)) filtered++;
     });
-    if (visible === total) {
-      graphStats.textContent = total + " nodes, " + graph.size + " edges";
-    } else {
-      graphStats.textContent = visible + " / " + total + " nodes, " + graph.size + " edges";
-    }
+    var text = (filtered ? (total - filtered) + " / " : "") + total + " nodes, " +
+      (graph.size - drawn.size) + " edges";
+    if (bundles) text += " · resources collapsed into " + bundles + (bundles === 1 ? " bundle" : " bundles");
+    graphStats.textContent = text;
   }
 
   // ── Live Mode ────────────────────────────────────────────────────

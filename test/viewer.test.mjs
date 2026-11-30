@@ -690,3 +690,40 @@ describe("loadGexf", () => {
     assert.equal(fileStatus.textContent, "Could not read sample.gexf: not a GEXF file.");
   });
 });
+
+describe("updateStats", () => {
+  // client -> host -> 4 resources, the 4 collapsed into a bundle the way
+  // rebuildBundles draws it: the bundle node, host -> bundle, and the
+  // client's edges projected onto the bundle.
+  function stats(hidden = new Set()) {
+    const g = new Graph({ type: "mixed" });
+    g.addNode("localhost", { node_type: "client" });
+    g.addNode("h", { node_type: "host" });
+    g.addEdge("localhost", "h");
+    const bundled = new Set();
+    for (let i = 0; i < 4; i++) {
+      g.addNode("h/r" + i, { node_type: "resource" });
+      g.addEdge("h", "h/r" + i);
+      g.addEdge("localhost", "h/r" + i);
+      bundled.add("h/r" + i);
+    }
+    g.addNode("bundle:h", { node_type: "bundle" });
+    g.addEdge("h", "bundle:h");
+    g.addEdge("localhost", "bundle:h");
+    const graphStats = { textContent: "" };
+    const ctx = sandbox({
+      graph: g, graphStats, bundledResources: bundled,
+      isNodeHidden: (key) => bundled.has(key) || hidden.has(key),
+    }, ["function updateStats() {"]);
+    ctx.updateStats();
+    return graphStats.textContent;
+  }
+
+  it("counts captured nodes and edges, and says resources are collapsed, not filtered", () => {
+    assert.equal(stats(), "6 nodes, 9 edges · resources collapsed into 1 bundle");
+  });
+
+  it("shows a fraction only for nodes a filter hides", () => {
+    assert.equal(stats(new Set(["localhost"])), "5 / 6 nodes, 9 edges · resources collapsed into 1 bundle");
+  });
+});
